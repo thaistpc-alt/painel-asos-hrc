@@ -1073,6 +1073,9 @@
     <p>Versão 11.4 - leitura rápida, exames complementares e indicadores revisados.</p>
   </div>
 
+  <input type="hidden" id="dataInicio">
+  <input type="hidden" id="dataFim">
+
   <div class="filtros">
     <div class="filtro-data-wrap">
       <label for="botaoPeriodo">Período</label>
@@ -1085,10 +1088,10 @@
         <h3 class="periodo-titulo">Escolha a data inicial e a data final</h3>
         <div class="periodo-campos">
           <label>Data inicial
-            <input type="date" id="dataInicio">
+            <input type="date" id="dataInicioPeriodo">
           </label>
           <label>Data final
-            <input type="date" id="dataFim">
+            <input type="date" id="dataFimPeriodo">
           </label>
         </div>
         <div class="periodo-acoes">
@@ -1374,6 +1377,10 @@
       const botao = document.getElementById("botaoPeriodo");
       if (!popover || !botao) return;
       const abrir = !popover.classList.contains("aberto");
+      if (abrir) {
+        document.getElementById("dataInicioPeriodo").value = document.getElementById("dataInicio").value;
+        document.getElementById("dataFimPeriodo").value = document.getElementById("dataFim").value;
+      }
       popover.classList.toggle("aberto", abrir);
       botao.setAttribute("aria-expanded", String(abrir));
       // O painel é posicionado sem deslocar a página nem abrir o seletor nativo automaticamente.
@@ -1386,9 +1393,10 @@
       if (botao) botao.setAttribute("aria-expanded", "false");
     }
 
-    function aplicarPeriodoSelecionado() {
-      const inicio = document.getElementById("dataInicio").value;
-      const fim = document.getElementById("dataFim").value;
+    function aplicarPeriodoSelecionado(
+      inicio = document.getElementById("dataInicioPeriodo").value,
+      fim = document.getElementById("dataFimPeriodo").value
+    ) {
       if (!inicio || !fim) {
         mostrarErro("Selecione a data inicial e a data final.");
         return;
@@ -1397,6 +1405,8 @@
         mostrarErro("A data inicial deve ser anterior ou igual à data final.");
         return;
       }
+      document.getElementById("dataInicio").value = inicio;
+      document.getElementById("dataFim").value = fim;
       atualizarTextoPeriodo();
       fecharSeletorPeriodo();
       carregarDados();
@@ -1694,9 +1704,12 @@
       const container = document.getElementById(idContainer);
       if (!container) return;
 
-      container.querySelectorAll("tbody tr").forEach(tr => {
-        const texto = normalizarTextoPortal(tr.innerText || tr.textContent || "");
-        tr.style.display = !termo || texto.includes(termo) ? "" : "none";
+      const linhas = Array.from(container.querySelectorAll("tbody tr"));
+      const visiveis = termo ? linhas.map(tr =>
+        normalizarTextoPortal(tr.innerText || tr.textContent || "").includes(termo)
+      ) : null;
+      linhas.forEach((tr, i) => {
+        tr.style.display = !visiveis || visiveis[i] ? "" : "none";
       });
     }
 
@@ -1824,15 +1837,15 @@
               <th>Setor</th>
               <th>Situação</th>
               <th>Origem</th>
-              <th>Convocação</th>
-              <th>Vencimento</th>
+              <th title="Data de convocação">Convocar</th>
+              <th title="Vencimento">Vence em</th>
               <th>Data agendada</th>
               <th>Informações da agenda</th>
-              <th title="Data e hora da última convocação enviada ao gestor">Último e-mail enviado</th>
+              <th title="Data e hora da última convocação enviada ao gestor">Último e-mail</th>
               <th>Dias</th>
               
               <th>PDF</th>
-              <th>E-mail</th>
+              <th title="Status do envio por e-mail" aria-label="Status do envio por e-mail">✉</th>
             </tr>
           </thead>
           <tbody>

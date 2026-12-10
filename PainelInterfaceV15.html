@@ -15,10 +15,11 @@ body.menu-fechado{padding-left:76px!important}.menu-fechado .painel-sidebar{widt
   const ICONES={abaColaboradores:'⌕',abaFaltosos:'↻',abaPrioridade:'!',abaConvocar:'✉',abaComplementares:'⌁',abaVencidos:'⚠',abaIndicadores:'▥'};
   const NOMES={abaColaboradores:'Colaboradores',abaFaltosos:'Pendências',abaPrioridade:'A vencer',abaConvocar:'Agenda e convocação',abaComplementares:'Exames complementares',abaVencidos:'Atrasados',abaIndicadores:'Indicadores'};
   const MODULOS={convocar:'CONVOCAR',faltosos:'PENDENCIAS',prioridade:'PRIORIDADE',vencidos:'VENCIDOS',complementares:'COMPLEMENTARES',colaboradores:'COLABORADORES',indicadores:'INDICADORES'};
-  const carregados=new Set(),origens=new Map();
-  let filtroAtivo=null,abaAtual='convocar',requisicao=0,timerGrafico=null,graficoCarregado=false;
+  const carregados = new Set(), renderizados = new Set(), emCarga = new Set(), origens = new Map();
+  let filtroAtivo = null, abaAtual = 'convocar', requisicao = 0;
+  let periodoSolicitado = '', carregandoResumo = false, sincronizando = false;
+  let gestoresEmCarga = false;
   const periodo=()=>({inicio:document.getElementById('dataInicio').value,fim:document.getElementById('dataFim').value});
-  const chaveModulo=id=>{const p=periodo();return p.inicio+'|'+p.fim+'|'+id};
   function debounce(fn,ms){let t;return function(){clearTimeout(t);const a=arguments,c=this;t=setTimeout(()=>fn.apply(c,a),ms)}}
 
   function aplicarRotulosMenu(){
@@ -34,8 +35,10 @@ body.menu-fechado{padding-left:76px!important}.menu-fechado .painel-sidebar{widt
 
   function prepararGestoresV15(){
     const ids=['emailGestorConvocacao','emailGestorPendencia'];
-    if(!ids.some(id=>document.getElementById(id)))return;
+    if (gestoresEmCarga || document.getElementById('gestoresV15Lista')) return;
+    gestoresEmCarga = true;
     google.script.run.withSuccessHandler(lista=>{
+      gestoresEmCarga = false;
       let dl=document.getElementById('gestoresV15Lista');
       if(!dl){dl=document.createElement('datalist');dl.id='gestoresV15Lista';document.body.appendChild(dl)}
       dl.innerHTML=(lista||[]).map(g=>{
@@ -43,7 +46,7 @@ body.menu-fechado{padding-left:76px!important}.menu-fechado .painel-sidebar{widt
         return '<option value="'+String(g.email||'').replace(/"/g,'&quot;')+'" label="'+String(label).replace(/"/g,'&quot;')+'"></option>'
       }).join('');
       ids.forEach(id=>{const el=document.getElementById(id);if(el){el.setAttribute('list','gestoresV15Lista');el.title='Digite ou selecione um gestor cadastrado'}})
-    }).withFailureHandler(()=>{}).obterGestoresV15();
+    }).withFailureHandler(() => { gestoresEmCarga = false; }).obterGestoresV15();
   }
 
   function prepararGraficoDashboard(){
@@ -96,18 +99,6 @@ body.menu-fechado{padding-left:76px!important}.menu-fechado .painel-sidebar{widt
     el.className='grafico-meta';el.innerHTML=itens.map(i=>{const p=Math.max(0,Math.min(100,Math.round((Number(i.percentual)||0)*100)));const m=String(i.mesAnalise||i.mes||'');return '<div class="linha-grafico"><span>'+m.substring(5,7)+'/'+m.substring(0,4)+'</span><div class="barra-externa"><div class="barra-interna" style="width:'+p+'%"></div></div><strong>'+p+'%</strong></div>'}).join('');
   }
 
-  function carregarGrafico(){
-    if(graficoCarregado)return;
-    const p=periodo();
-    google.script.run.withSuccessHandler(r=>{const atual=periodo();if(atual.inicio!==p.inicio||atual.fim!==p.fim)return;graficoCarregado=true;renderGrafico(r)}).withFailureHandler(()=>{const el=document.getElementById('dashboardGraficoConteudo');if(el){el.className='grafico-vazio';el.textContent='Não foi possível carregar o gráfico.'}}).obterGraficoPortalV13(p.inicio,p.fim);
-  }
-
-  function agendarGrafico(){
-    if(graficoCarregado)return;
-    if(timerGrafico)clearTimeout(timerGrafico);
-    timerGrafico=setTimeout(()=>{timerGrafico=null;if(abaAtual==='indicadores')carregarGrafico()},700);
-  }
-
   function montarShell(){
     if(document.querySelector('.painel-sidebar'))return;
     const abas=document.querySelector('.abas');if(!abas)return;
@@ -132,7 +123,10 @@ body.menu-fechado{padding-left:76px!important}.menu-fechado .painel-sidebar{widt
     top.querySelector('.painel-atualizar').onclick=()=>atualizarDadosForcado();rodape.querySelector('button').onclick=()=>document.body.classList.toggle('menu-fechado');
     const barra=document.querySelector('.filtros'),area=document.createElement('div');area.id='toolbarModulo';barra.appendChild(area);barra.querySelectorAll('button').forEach(b=>{if(String(b.getAttribute('onclick')||'').includes('limparFiltrosLocais'))b.textContent='Limpar'});
     document.querySelectorAll('.conteudo .linha-filtros').forEach(el=>origens.set(el,{pai:el.parentNode,proximo:el.nextSibling}));
-    aplicarRotulosMenu();prepararGraficoDashboard();prepararPesquisas();prepararGestoresV15();
+    aplicarRotulosMenu();prepararGraficoDashboard();prepararPesquisas();
+    ['emailGestorConvocacao', 'emailGestorPendencia'].forEach(id =>
+      document.getElementById(id)?.addEventListener('focus', prepararGestoresV15)
+    );
   }
 
   function atualizarStatusBase(meta){
@@ -165,36 +159,148 @@ body.menu-fechado{padding-left:76px!important}.menu-fechado .painel-sidebar{widt
     document.dispatchEvent(new Event('painel:filtro-movido'));
   }
 
-  function carregarResumo(forcar){
-    const p=periodo();if(!p.inicio||!p.fim){mostrarErro('Informe a data inicial e a data final.');return}
-    carregados.clear();
-    graficoCarregado=false;
-    const token=++requisicao;mostrarLoading(true);limparMensagens();if(forcar){carregados.clear();dadosPortal=null;graficoCarregado=false;definirAtualizandoBase(true);if(timerGrafico){clearTimeout(timerGrafico);timerGrafico=null}}
-    google.script.run.withSuccessHandler(r=>{if(token!==requisicao)return;carregados.clear();dadosPortal={dashboard:r.dashboard,meta:r.meta||{}};periodoCarregadoPortal=p.inicio+'|'+p.fim;atualizarDashboard(r.dashboard);atualizarNomesAbas(r.dashboard);aplicarRotulosMenu();atualizarStatusBase(r.meta||{});ativarCardsDashboard();mostrarLoading(false);definirAtualizandoBase(false);if(forcar)mostrarOk('Base sincronizada e painel atualizado.');if(abaAtual==='indicadores')agendarGrafico();if(abaAtual!=='dashboard')carregarModulo(abaAtual,forcar)}).withFailureHandler(e=>{mostrarLoading(false);definirAtualizandoBase(false);mostrarErro(e.message||e)}).obterResumoPortalV13Leve(p.inicio,p.fim,!!forcar);
+  function mostrarModuloPronto(pronto) {
+    const painel = document.getElementById(abaAtual);
+    const filtros = document.getElementById('toolbarModulo');
+    [painel, filtros].filter(Boolean).forEach(elemento => {
+      elemento.inert = !pronto;
+      elemento.classList.toggle('modulo-aguardando', !pronto);
+    });
   }
 
-  function carregarModulo(id,forcar){
-    const nome=MODULOS[id];if(!nome||id==='dashboard')return;const chave=chaveModulo(id);if(!forcar&&carregados.has(chave)){renderizarModulo(id);return}
-    const token=requisicao;
-    const p=periodo();mostrarLoading(true);google.script.run.withSuccessHandler(r=>{if(token!==requisicao || chave!==chaveModulo(id))return;dadosPortal=Object.assign(dadosPortal||{},r||{});carregados.add(chave);mostrarLoading(false);if(id===abaAtual)renderizarModulo(id)}).withFailureHandler(e=>{mostrarLoading(false);mostrarErro(e.message||e)}).obterModuloPortalV13(nome,p.inicio,p.fim,!!forcar);
+  function carregarResumo(forcar) {
+    const p = periodo();
+    if (!p.inicio || !p.fim || p.inicio > p.fim) {
+      mostrarErro('Informe um período válido.');
+      return;
+    }
+    const chave = p.inicio + '|' + p.fim;
+    if (sincronizando) return;
+    if (!forcar && chave === periodoSolicitado && carregandoResumo) return;
+    if (!forcar && dadosPortal && chave === periodoCarregadoPortal) {
+      carregarModulo(abaAtual);
+      return;
+    }
+
+    if (chave !== periodoCarregadoPortal) {
+      selecaoConvocacoes.clear();
+      selecaoReconvocacoes.clear();
+      atualizarTextoSelecaoLote();
+      atualizarInterfaceSelecaoReconvocacoes();
+    }
+    const abaSolicitada = abaAtual;
+    const token = ++requisicao;
+    periodoSolicitado = chave;
+    sincronizando = forcar;
+    carregandoResumo = true;
+    carregados.clear();
+    renderizados.clear();
+    emCarga.clear();
+    dadosPortal = null;
+    mostrarModuloPronto(false);
+    mostrarLoading(true);
+    limparMensagens();
+    definirAtualizandoBase(forcar);
+
+    function finalizar() {
+      sincronizando = false;
+      carregandoResumo = false;
+      definirAtualizandoBase(false);
+      mostrarLoading(false);
+    }
+
+    google.script.run.withSuccessHandler(resposta => {
+      if (token !== requisicao) return;
+      finalizar();
+      const {resumo, modulo, fontesIguais} = resposta;
+      dadosPortal = Object.assign({dashboard: resumo.dashboard, meta: resumo.meta || {}}, modulo);
+      periodoCarregadoPortal = chave;
+      if (modulo) carregados.add(abaSolicitada);
+      atualizarDashboard(resumo.dashboard);
+      atualizarNomesAbas(resumo.dashboard);
+      atualizarStatusBase(resumo.meta || {});
+      ativarCardsDashboard();
+      const atual = periodo();
+      if (forcar && chave !== atual.inicio + '|' + atual.fim) {
+        carregarResumo(false);
+        return;
+      }
+      if (forcar && !fontesIguais) document.getElementById('gestoresV15Lista')?.remove();
+      if (forcar) mostrarOk(fontesIguais ? 'Fontes sem alterações. Painel atualizado.' : 'Base sincronizada e painel atualizado.');
+      carregarModulo(abaAtual);
+    }).withFailureHandler(erro => {
+      if (token !== requisicao) return;
+      finalizar();
+      mostrarErro(erro.message || erro);
+    }).carregarPainelASO(MODULOS[abaSolicitada] || '', p.inicio, p.fim, forcar);
+  }
+
+  function carregarModulo(id) {
+    const nome = MODULOS[id];
+    if (!nome || carregandoResumo || !dadosPortal) return;
+    if (carregados.has(id)) {
+      mostrarModuloPronto(true);
+      mostrarLoading(false);
+      if (!renderizados.has(id)) {
+        renderizarModulo(id);
+        renderizados.add(id);
+      }
+      return;
+    }
+    mostrarModuloPronto(false);
+    mostrarLoading(true);
+    if (emCarga.has(id)) return;
+
+    emCarga.add(id);
+    const token = requisicao;
+    const [inicio, fim] = periodoCarregadoPortal.split('|');
+    google.script.run.withSuccessHandler(dados => {
+      if (token !== requisicao) return;
+      emCarga.delete(id);
+      Object.assign(dadosPortal, dados);
+      carregados.add(id);
+      if (id === abaAtual) carregarModulo(id);
+    }).withFailureHandler(erro => {
+      if (token !== requisicao) return;
+      emCarga.delete(id);
+      if (id === abaAtual) {
+        mostrarLoading(false);
+        mostrarErro(erro.message || erro);
+      }
+    }).obterModuloInterfaceASO(nome, inicio, fim);
   }
 
   function renderizarModulo(id){
     if(id==='convocar'){carregarFiltroSituacao('filtroSituacaoConvocar',dadosPortal.convocar.todos,'');filtrarConvocacaoPorSituacao()}
     else if(id==='faltosos')filtrarPendencias();
-    else if(id==='prioridade')renderizarTabelaSeparada('tabelaPrioridade',dadosPortal.prioridadeAtivos,dadosPortal.prioridadeOutros,'Colaboradores ativos','Colaboradores em outras situações',true);
-    else if(id==='vencidos')renderizarTabelaSeparada('tabelaVencidos',dadosPortal.vencidosAtivos,dadosPortal.vencidosOutros,'Colaboradores ativos','Colaboradores em outras situações');
+    else if (id === 'prioridade') {
+      renderizarTabelaSeparada('tabelaPrioridade', dadosPortal.prioridadeAtivos, dadosPortal.prioridadeOutros, 'Colaboradores ativos', 'Colaboradores em outras situações', true);
+      filtrarTabelaPorTexto('tabelaPrioridade', 'pesquisaPrioridade');
+    }
+    else if (id === 'vencidos') {
+      renderizarTabelaSeparada('tabelaVencidos', dadosPortal.vencidosAtivos, dadosPortal.vencidosOutros, 'Colaboradores ativos', 'Colaboradores em outras situações');
+      filtrarTabelaPorTexto('tabelaVencidos', 'pesquisaVencidos');
+    }
     else if(id==='complementares'){carregarFiltroGrupoComplementar(dadosPortal.examesComplementares||[]);filtrarComplementares()}
     else if(id==='colaboradores')filtrarColaboradores();
-    else if(id==='indicadores')renderizarIndicadores(dadosPortal.indicadores);
+    else if (id === 'indicadores') {
+      renderizarIndicadores(dadosPortal.indicadores);
+      const meses = new Set(dadosPortal.mesesGrafico || []);
+      renderGrafico({
+        resumoMensal: dadosPortal.indicadores.resumoMensal.filter(i => meses.has(i.mesAnalise || i.mes))
+      });
+    }
   }
 
   const atualizarNomesAntigo=window.atualizarNomesAbas;
   window.atualizarNomesAbas=function(d){atualizarNomesAntigo(d);aplicarRotulosMenu()};
   window.carregarDados=forcar=>carregarResumo(!!forcar);
   window.atualizarDadosForcado=()=>carregarResumo(true);
-  window.renderizarAbaAtiva=function(){if(abaAtual!=='dashboard')carregarModulo(abaAtual,false)};
-  window.abrirAba=function(id,botao){document.querySelectorAll('.conteudo').forEach(d=>d.style.display='none');const alvo=document.getElementById(id);if(alvo)alvo.style.display='block';document.querySelectorAll('.aba').forEach(b=>b.classList.remove('ativa'));if(botao)botao.classList.add('ativa');abaAtual=id;moverFiltro(id);if(id==='indicadores')agendarGrafico();if(dadosPortal&&id!=='dashboard')carregarModulo(id,false)};
+  window.renderizarAbaAtiva = function() {
+    renderizados.clear();
+    carregarModulo(abaAtual);
+  };
+  window.abrirAba=function(id,botao){document.querySelectorAll('.conteudo').forEach(d=>d.style.display='none');const alvo=document.getElementById(id);if(alvo)alvo.style.display='block';document.querySelectorAll('.aba').forEach(b=>b.classList.remove('ativa'));if(botao)botao.classList.add('ativa');abaAtual=id;moverFiltro(id);mostrarModuloPronto(false);carregarModulo(id)};
   // Index inicializa o calendário e solicita o resumo uma vez.
   const iniciarIndex = window.onload;
   window.onload = null;
@@ -229,7 +335,6 @@ body.menu-fechado{padding-left:76px!important}.menu-fechado .painel-sidebar{widt
 </style>
 <script>
 (function(){
-  let tokenGeral=0;
   const norm=v=>String(v||'').trim().toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
 
   function removerLimparAntigo(){document.querySelectorAll('.filtros>button,#toolbarModulo>button,.linha-filtros>button').forEach(b=>{if(b.textContent.trim().toLowerCase()==='limpar'&&!b.classList.contains('painel-limpar-periodo'))b.remove();});}
@@ -264,10 +369,10 @@ body.menu-fechado{padding-left:76px!important}.menu-fechado .painel-sidebar{widt
         b.textContent=cfg[0];
         b.onclick=function(){
           const h=new Date(),base=new Date(h.getFullYear(),h.getMonth()+cfg[1],1);
-          inicio.value=formatarDataInput(new Date(base.getFullYear(),base.getMonth(),1));
-          fim.value=formatarDataInput(new Date(base.getFullYear(),base.getMonth()+1,0));
-          atualizarTextoPeriodo();
-          aplicarPeriodoSelecionado();
+          aplicarPeriodoSelecionado(
+            formatarDataInput(new Date(base.getFullYear(),base.getMonth(),1)),
+            formatarDataInput(new Date(base.getFullYear(),base.getMonth()+1,0))
+          );
         };
         atalhos.appendChild(b);
       });
@@ -278,8 +383,6 @@ body.menu-fechado{padding-left:76px!important}.menu-fechado .painel-sidebar{widt
       limpar.textContent='Limpar';
       limpar.onclick=function(){
         const h=new Date();
-        inicio.value=formatarDataInput(new Date(h.getFullYear(),h.getMonth(),1));
-        fim.value=formatarDataInput(new Date(h.getFullYear(),h.getMonth()+1,0));
         if(typeof limparFiltrosLocais==='function')limparFiltrosLocais();
         document.querySelectorAll('.linha-filtros input[type="text"],.linha-filtros input[type="email"]').forEach(el=>el.value='');
         document.querySelectorAll('.linha-filtros select').forEach(el=>el.value='');
@@ -289,8 +392,10 @@ body.menu-fechado{padding-left:76px!important}.menu-fechado .painel-sidebar{widt
         if(busca)busca.value='';
         if(origem)origem.value='';
         if(gestor)gestor.value='';
-        atualizarTextoPeriodo();
-        aplicarPeriodoSelecionado();
+        aplicarPeriodoSelecionado(
+          formatarDataInput(new Date(h.getFullYear(),h.getMonth(),1)),
+          formatarDataInput(new Date(h.getFullYear(),h.getMonth()+1,0))
+        );
       };
       atalhos.appendChild(limpar);
       periodo.appendChild(atalhos);
@@ -309,9 +414,9 @@ body.menu-fechado{padding-left:76px!important}.menu-fechado .painel-sidebar{widt
   }
 
   function ajustarConvocar(){const th=[...document.querySelectorAll('#tabelaConvocar thead th')].find(c=>norm(c.textContent)==='MATRICULA');if(th){th.textContent='MAT';th.dataset.quebrado='1';}}
-  function quebrarCabecalhos(){const mapa={'DATA CONVOCAR':'Data<br>convocar','DATA LIMITE':'Data<br>limite','DATA AGENDADA':'Data<br>agendada','STATUS AGENDA':'Status<br>agenda','ULTIMA PENDENCIA':'Última<br>pendência','NOVA DATA':'Nova<br>data','PROX. VENC.':'Próx.<br>venc.','DATA LIMITE PARA REALIZAR':'Data limite<br>para realizar','DATA REALIZADA':'Data<br>realizada','VENCIMENTO AVALIADO':'Vencimento<br>avaliado','MES ANALISADO':'Mês<br>analisado'};document.querySelectorAll('.conteudo table thead th').forEach(th=>{if(th.querySelector('input'))return;const k=norm(th.textContent).replace(/\s+/g,' ');if(mapa[k]&&th.dataset.quebrado!=='1'){th.innerHTML=mapa[k];th.dataset.quebrado='1'}});ajustarConvocar();}
+  function quebrarCabecalhos(){const mapa={'DATA CONVOCAR':'Data<br>convocar','DATA LIMITE':'Data<br>limite','DATA AGENDADA':'Data<br>agendada','STATUS AGENDA':'Status<br>agenda','ULTIMA PENDENCIA':'Última<br>pendência','NOVA DATA':'Nova<br>data','PROX. VENC.':'Próx.<br>venc.','DATA LIMITE PARA REALIZAR':'Data limite<br>para realizar','DATA REALIZADA':'Data<br>realizada','VENCIMENTO AVALIADO':'Vencimento<br>avaliado','MES ANALISADO':'Mês<br>analisado'};document.querySelectorAll('#'+obterAbaAtiva()+' table thead th').forEach(th=>{if(th.querySelector('input'))return;const k=norm(th.textContent).replace(/\s+/g,' ');if(mapa[k]&&th.dataset.quebrado!=='1'){th.innerHTML=mapa[k];th.dataset.quebrado='1'}});ajustarConvocar();}
 
-  function carregarGeralSeguro(){const inicio=document.getElementById('dataInicio')?.value||'',fim=document.getElementById('dataFim')?.value||'';if(!inicio||!fim)return;const meuToken=++tokenGeral,div=document.getElementById('tabelaColaboradores');if(div)div.innerHTML='<div class="vazio">Carregando colaboradores...</div>';google.script.run.withSuccessHandler(r=>{if(meuToken!==tokenGeral)return;const ai=document.getElementById('dataInicio')?.value||'',af=document.getElementById('dataFim')?.value||'';if(ai!==inicio||af!==fim)return;dadosPortal=Object.assign(dadosPortal||{},r||{});filtrarColaboradores();quebrarCabecalhos()}).withFailureHandler(e=>{if(meuToken===tokenGeral&&div)div.innerHTML='<div class="vazio">Erro ao carregar colaboradores: '+escaparHtml(e.message||e)+'</div>'}).obterModuloPortalV13('COLABORADORES',inicio,fim,false);}
+
 
   // V15: o filtro operacional de situação é único e é montado pelo bloco final do code.gs.
   // Mantemos apenas os ajustes visuais desta camada, evitando criar e remover um segundo filtro.
@@ -333,20 +438,6 @@ body.menu-fechado{padding-left:76px!important}.menu-fechado .painel-sidebar{widt
    O quadro precisa de espaço próprio e rolagem horizontal em telas menores. */
 #tabelaConvocar .tabela-container{overflow-x:hidden!important}
 #tabelaConvocar table{width:100%!important;min-width:0!important;table-layout:fixed!important}
-#tabelaConvocar table th:nth-child(1),#tabelaConvocar table td:nth-child(1){width:2.5%!important}
-#tabelaConvocar table th:nth-child(2),#tabelaConvocar table td:nth-child(2){width:4%!important}
-#tabelaConvocar table th:nth-child(3),#tabelaConvocar table td:nth-child(3){width:12%!important}
-#tabelaConvocar table th:nth-child(4),#tabelaConvocar table td:nth-child(4){width:9%!important}
-#tabelaConvocar table th:nth-child(5),#tabelaConvocar table td:nth-child(5){width:11%!important}
-#tabelaConvocar table th:nth-child(6),#tabelaConvocar table td:nth-child(6){width:5%!important}
-#tabelaConvocar table th:nth-child(7),#tabelaConvocar table td:nth-child(7){width:7%!important}
-#tabelaConvocar table th:nth-child(8),#tabelaConvocar table td:nth-child(8){width:6%!important}
-#tabelaConvocar table th:nth-child(9),#tabelaConvocar table td:nth-child(9){width:6%!important}
-#tabelaConvocar table th:nth-child(10),#tabelaConvocar table td:nth-child(10){width:8%!important}
-#tabelaConvocar table th:nth-child(11),#tabelaConvocar table td:nth-child(11){width:17%!important;text-align:left!important}
-#tabelaConvocar table th:nth-child(12),#tabelaConvocar table td:nth-child(12){width:3.5%!important;text-align:center!important}
-#tabelaConvocar table th:nth-child(13),#tabelaConvocar table td:nth-child(13){width:4%!important;text-align:center!important}
-#tabelaConvocar table th:nth-child(14),#tabelaConvocar table td:nth-child(14){width:5%!important;text-align:center!important}
 #tabelaConvocar .info-agenda{min-width:0!important;max-width:none!important;overflow-wrap:break-word!important;word-break:normal!important}
 </style>
 
@@ -1287,11 +1378,14 @@ body.menu-fechado{padding-left:76px!important}.menu-fechado .painel-sidebar{widt
   function examesComplementaresSelecionados(matriculas) {
     const chaves = new Set((matriculas || []).map(valor => String(valor || '').trim()));
 
-    return listaComplementares().filter(item =>
-      chaves.has(String(item.mat || '').trim()) ||
-      chaves.has(String(item.matricula || '').trim()) ||
-      chaves.has(String(item.matriculaCompleta || '').trim())
-    );
+    const porMatricula = new Map();
+    [...listaConvocar(), ...listaComplementares()].forEach(item => {
+      if (!item.grupoComplementar) return;
+      if ([item.mat, item.matricula, item.matriculaCompleta].some(mat => chaves.has(String(mat || '').trim()))) {
+        porMatricula.set(String(item.mat), item);
+      }
+    });
+    return [...porMatricula.values()];
   }
 
   function confirmarExamesComplementares(matriculas) {
@@ -1530,7 +1624,7 @@ body.menu-fechado{padding-left:76px!important}.menu-fechado .painel-sidebar{widt
 body{overflow-x:hidden!important}
 .painel-sidebar,.painel-sidebar .abas{border:0!important;outline:0!important;box-shadow:none!important;border-radius:0!important}
 .painel-sidebar .abas:focus,.painel-sidebar .abas:focus-within{outline:0!important;box-shadow:none!important}
-.painel-topbar{display:grid!important;grid-template-columns:minmax(250px,1fr) auto!important;gap:20px!important;align-items:center!important}
+.painel-topbar{display:grid!important;grid-template-columns:minmax(250px,1fr) auto!important;gap:14px!important;align-items:center!important}
 .painel-topbar-status{display:flex!important;align-items:center!important;gap:10px!important;min-width:0!important}
 .painel-topbar-status .painel-busca-global{display:block!important;flex:1 1 280px!important;width:280px!important;max-width:360px!important;min-width:220px!important;margin:0!important}
 .painel-topbar-status .painel-busca-global label{display:block!important;font-size:11px!important;line-height:1.2!important;margin:0 0 4px!important}
@@ -1539,17 +1633,17 @@ body{overflow-x:hidden!important}
 .painel-topbar-status #loading{font-size:11px!important;white-space:nowrap!important}
 .painel-atualizar{height:40px!important;white-space:nowrap!important}
 
-.filtros{position:sticky!important;top:94px!important;z-index:50!important;display:grid!important;
- grid-template-columns:minmax(94px,1.05fr) minmax(64px,.78fr) minmax(74px,.9fr) minmax(60px,.7fr)
- minmax(92px,1.1fr) minmax(115px,1.25fr) minmax(145px,1.65fr) minmax(115px,1.25fr) minmax(132px,1.5fr)!important;
- align-items:end!important;gap:6px!important;width:auto!important;min-width:0!important;margin:16px 20px 0!important;
- padding:12px!important;overflow:visible!important;background:#fff!important;border:1px solid var(--borda)!important;border-radius:12px!important}
+.filtros{position:sticky!important;top:76px!important;z-index:50!important;display:grid!important;
+ grid-template-columns:minmax(124px,1.25fr) minmax(58px,.78fr) minmax(64px,.9fr) minmax(52px,.7fr)
+ minmax(85px,1.1fr) minmax(98px,1.25fr) minmax(122px,1.65fr) minmax(98px,1.25fr) minmax(110px,1.5fr)!important;
+ align-items:end!important;gap:6px!important;width:auto!important;min-width:0!important;margin:8px 14px 0!important;
+ padding:7px 9px!important;overflow:visible!important;background:#fff!important;border:1px solid var(--borda)!important;border-radius:12px!important}
 .filtros>.painel-topbar-periodo,.painel-topbar-periodo{display:contents!important}
 .painel-periodo-atalhos{display:contents!important}
 .painel-topbar-periodo .filtro-data-wrap{display:block!important;position:relative!important;width:100%!important;min-width:0!important;flex:none!important;margin:0!important}
 .painel-topbar-periodo .filtro-data-wrap>label,#toolbarModulo .linha-filtros label{display:block!important;white-space:normal!important;overflow-wrap:anywhere!important;font-size:11px!important;line-height:1.2!important;margin:0 0 5px!important}
-.painel-topbar-periodo .filtro-data-trigger{width:100%!important;min-width:0!important;height:44px!important;min-height:44px!important;padding:8px 9px!important;font-size:12px!important;line-height:1.2!important;white-space:normal!important}
-.painel-periodo-atalhos>button{width:100%!important;min-width:0!important;max-width:none!important;min-height:44px!important;height:44px!important;padding:5px 6px!important;font-size:11.5px!important;line-height:1.15!important;white-space:normal!important;overflow-wrap:anywhere!important}
+.filtros .painel-topbar-periodo #botaoPeriodo{width:100%!important;min-width:0!important;height:36px!important;min-height:36px!important;min-height:36px!important;padding:5px 7px!important;font-size:12px!important;line-height:1.2!important;white-space:normal!important}
+.filtros .painel-periodo-atalhos>button{width:100%!important;min-width:0!important;max-width:none!important;min-height:36px!important;height:36px!important;padding:5px 6px!important;font-size:11.5px!important;line-height:1.15!important;white-space:normal!important;overflow-wrap:anywhere!important}
 #toolbarModulo,#toolbarModulo .linha-filtros,#toolbarModulo .acoes-lote{display:contents!important}
 #toolbarModulo .linha-filtros>div{width:100%!important;min-width:0!important;max-width:none!important;flex:none!important;margin:0!important}
 #toolbarModulo .linha-filtros>div:has(#filtroSituacaoConvocar){display:none!important}
@@ -1557,8 +1651,8 @@ body{overflow-x:hidden!important}
 #toolbarModulo .filtro-situacao-check,#toolbarModulo .situacao-multipla{width:100%!important;min-width:0!important;max-width:none!important;flex:none!important}
 #toolbarModulo .filtro-grupo-convocacao-v15{width:100%!important;min-width:0!important;max-width:none!important;flex:none!important}
 #toolbarModulo .linha-filtros select,#toolbarModulo .situacao-multipla-botao,#toolbarModulo .filtro-situacao-check-botao,
-#toolbarModulo .linha-filtros input{width:100%!important;min-width:0!important;height:44px!important;padding:8px 9px!important;font-size:12px!important;line-height:1.2!important}
-#toolbarModulo .acoes-lote button{width:100%!important;min-width:0!important;max-width:none!important;min-height:44px!important;height:44px!important;padding:5px 6px!important;font-size:11.5px!important;line-height:1.15!important;white-space:normal!important;overflow-wrap:anywhere!important}
+#toolbarModulo .linha-filtros input{width:100%!important;min-width:0!important;height:36px!important;min-height:36px!important;padding:5px 7px!important;font-size:12px!important;line-height:1.2!important}
+#toolbarModulo .acoes-lote button{width:100%!important;min-width:0!important;max-width:none!important;min-height:36px!important;height:36px!important;padding:5px 6px!important;font-size:11.5px!important;line-height:1.15!important;white-space:normal!important;overflow-wrap:anywhere!important}
 #toolbarModulo .email-gestor{width:100%!important;min-width:0!important;max-width:none!important}
 #toolbarModulo .email-gestor input{width:100%!important}
 #toolbarModulo .situacao-multipla:not(.situacao-complementares){display:none!important}
@@ -1567,48 +1661,74 @@ body{overflow-x:hidden!important}
 #popoverPeriodo .periodo-campos{grid-template-columns:repeat(2,minmax(0,1fr))!important}
 #popoverPeriodo input{width:100%!important;min-width:0!important}
 
+body{padding-top:70px!important}
+.painel-topbar,.painel-brand{height:70px!important}
+.painel-topbar{padding:8px 16px!important}
+.conteudo{margin:9px 14px 0!important;padding:12px!important}
+.conteudo h2{margin:0 0 8px!important}
+.conteudo .secao{margin-top:10px!important}
+.conteudo table .status-lote{min-width:0}
+.conteudo table td button{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.conteudo table td .badge{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+#toolbarModulo.modulo-aguardando{visibility:hidden}
+.conteudo.modulo-aguardando>*:not(h2){visibility:hidden}
+
 /* Cabeçalhos preservam os controles de ordenação e mantêm a legenda legível. */
-.conteudo .tabela-container{width:100%!important;max-width:100%!important;max-height:none!important;overflow-x:hidden!important;overflow-y:visible!important}
+.conteudo .tabela-container{width:100%!important;max-width:100%!important;max-height:none!important;overflow:visible!important}
 .conteudo table{width:100%!important;min-width:0!important;table-layout:fixed!important}
-.conteudo th,.conteudo td{min-width:0!important;max-width:none!important;overflow-wrap:anywhere!important;word-break:normal!important}
+.conteudo table th,.conteudo table td{font-size:13px!important;padding:5px 6px!important;white-space:normal!important;min-width:0!important;max-width:none!important;overflow-wrap:anywhere!important;word-break:normal!important}
 .conteudo th.ordenavel{position:relative!important;padding-right:13px!important;white-space:normal!important;line-height:1.2!important;vertical-align:middle!important}
 .conteudo th.ordenavel::after{position:absolute!important;right:3px!important;top:50%!important;transform:translateY(-50%)!important;display:inline-block!important;white-space:nowrap!important;margin:0!important;font-size:9px!important}
-#tabelaConvocar .tabela-container{max-height:none!important;overflow-x:hidden!important;overflow-y:visible!important}
+#tabelaConvocar .tabela-container{max-height:none!important;overflow:visible!important}
 #tabelaConvocar table{width:100%!important;min-width:0!important;table-layout:fixed!important}
-#tabelaConvocar th,#tabelaConvocar td{padding:7px 5px!important;font-size:10.5px!important;line-height:1.28!important}
-#tabelaConvocar th{font-size:9.5px!important}
+#tabelaConvocar th,#tabelaConvocar td{padding:5px 4px!important;font-size:12px!important;line-height:1.28!important}
+#tabelaConvocar th{font-size:11.5px!important}
+#tabelaConvocar th.ordenavel:is(:nth-child(13),:nth-child(14),:nth-child(15)){padding-right:4px!important}
+#tabelaConvocar th.ordenavel:is(:nth-child(13),:nth-child(14),:nth-child(15))::after{display:none!important}
+#tabelaConvocar td button{width:100%!important;min-width:0!important;padding:0!important;font-size:10px!important}
+#tabelaConvocar td button::after{content:none}
+#tabelaConvocar .badge-origem-convocacao{font-size:10px;padding:3px 4px}
+#tabelaComplementares th,#tabelaComplementares td{font-size:12px!important;padding:5px 4px!important}
+#tabelaFaltosos td .badge{min-width:0!important;padding:4px!important}
+#tabelaFaltosos td .acoes-pendencia button{min-width:0!important;padding:4px!important}
 #tabelaConvocar td:nth-child(3){font-size:12px!important;font-weight:600!important;line-height:1.25!important}
-#tabelaConvocar td.info-agenda{white-space:normal!important;overflow-wrap:anywhere!important;line-height:1.24!important}
-#tabelaConvocar th:nth-child(1),#tabelaConvocar td:nth-child(1){width:2%!important}
+#tabelaConvocar td:is(:nth-child(8),:nth-child(9)){font-size:11.5px!important;padding-inline:3px!important}
+#tabelaConvocar td:is(:nth-child(8),:nth-child(9)),
+#tabelaConvocar .data-agendada-periodo>span:first-child{white-space:nowrap!important}
+#tabelaConvocar td.info-agenda{text-align:left!important;white-space:normal!important;overflow-wrap:anywhere!important;line-height:1.22!important}
+#tabelaConvocar th:nth-child(1),#tabelaConvocar td:nth-child(1){width:3%!important}
 #tabelaConvocar th:nth-child(2),#tabelaConvocar td:nth-child(2){width:4%!important}
-#tabelaConvocar th:nth-child(3),#tabelaConvocar td:nth-child(3){width:16%!important}
-#tabelaConvocar th:nth-child(4),#tabelaConvocar td:nth-child(4){width:9%!important}
-#tabelaConvocar th:nth-child(5),#tabelaConvocar td:nth-child(5){width:10%!important}
+#tabelaConvocar th:nth-child(3),#tabelaConvocar td:nth-child(3){width:13%!important}
+#tabelaConvocar th:nth-child(4),#tabelaConvocar td:nth-child(4){width:8%!important}
+#tabelaConvocar th:nth-child(5),#tabelaConvocar td:nth-child(5){width:9%!important}
 #tabelaConvocar th:nth-child(6),#tabelaConvocar td:nth-child(6){width:6%!important}
-#tabelaConvocar th:nth-child(7),#tabelaConvocar td:nth-child(7){width:7%!important}
-#tabelaConvocar th:nth-child(8),#tabelaConvocar td:nth-child(8){width:6%!important}
-#tabelaConvocar th:nth-child(9),#tabelaConvocar td:nth-child(9){width:6%!important}
-#tabelaConvocar th:nth-child(10),#tabelaConvocar td:nth-child(10){width:7%!important}
-#tabelaConvocar th:nth-child(11),#tabelaConvocar td:nth-child(11){width:8%!important}
-#tabelaConvocar th:nth-child(12),#tabelaConvocar td:nth-child(12){width:8%!important}
+#tabelaConvocar th:nth-child(7),#tabelaConvocar td:nth-child(7){width:6%!important}
+#tabelaConvocar th:nth-child(8),#tabelaConvocar td:nth-child(8){width:7%!important}
+#tabelaConvocar th:nth-child(9),#tabelaConvocar td:nth-child(9){width:7%!important}
+#tabelaConvocar th:nth-child(10),#tabelaConvocar td:nth-child(10){width:8%!important}
+#tabelaConvocar th:nth-child(11),#tabelaConvocar td:nth-child(11){width:14%!important}
+#tabelaConvocar th:nth-child(12),#tabelaConvocar td:nth-child(12){width:6%!important}
 #tabelaConvocar th:nth-child(13),#tabelaConvocar td:nth-child(13){width:3%!important;text-align:center!important}
 #tabelaConvocar th:nth-child(14),#tabelaConvocar td:nth-child(14){width:3%!important;text-align:center!important}
-#tabelaConvocar th:nth-child(15),#tabelaConvocar td:nth-child(15){width:5%!important;text-align:center!important}
+#tabelaConvocar th:nth-child(15),#tabelaConvocar td:nth-child(15){width:3%!important;text-align:center!important}
+#tabelaFaltosos table:not(.tabela-reconvocacao) th:nth-child(2){width:14%}
+#tabelaFaltosos table:not(.tabela-reconvocacao) th:nth-child(12){width:12%}
+#tabelaFaltosos table:not(.tabela-reconvocacao) th:nth-child(10){width:7%}
 #tabelaFaltosos .tabela-reconvocacao{width:100%!important;min-width:0!important;table-layout:fixed!important}
-#tabelaFaltosos .tabela-reconvocacao th,#tabelaFaltosos .tabela-reconvocacao td{padding:7px 5px!important;font-size:10px!important}
+#tabelaFaltosos .tabela-reconvocacao th,#tabelaFaltosos .tabela-reconvocacao td{padding:5px 4px!important;font-size:12px!important}
 #tabelaFaltosos .tabela-reconvocacao th:nth-child(1),#tabelaFaltosos .tabela-reconvocacao td:nth-child(1){width:3%!important}
-#tabelaFaltosos .tabela-reconvocacao th:nth-child(2),#tabelaFaltosos .tabela-reconvocacao td:nth-child(2){width:7%!important}
+#tabelaFaltosos .tabela-reconvocacao th:nth-child(2),#tabelaFaltosos .tabela-reconvocacao td:nth-child(2){width:6%!important}
 #tabelaFaltosos .tabela-reconvocacao th:nth-child(3),#tabelaFaltosos .tabela-reconvocacao td:nth-child(3){width:13%!important}
 #tabelaFaltosos .tabela-reconvocacao th:nth-child(4),#tabelaFaltosos .tabela-reconvocacao td:nth-child(4){width:10%!important}
-#tabelaFaltosos .tabela-reconvocacao th:nth-child(5),#tabelaFaltosos .tabela-reconvocacao td:nth-child(5){width:10%!important}
+#tabelaFaltosos .tabela-reconvocacao th:nth-child(5),#tabelaFaltosos .tabela-reconvocacao td:nth-child(5){width:9%!important}
 #tabelaFaltosos .tabela-reconvocacao th:nth-child(6),#tabelaFaltosos .tabela-reconvocacao td:nth-child(6){width:7%!important}
 #tabelaFaltosos .tabela-reconvocacao th:nth-child(7),#tabelaFaltosos .tabela-reconvocacao td:nth-child(7){width:10%!important}
 #tabelaFaltosos .tabela-reconvocacao th:nth-child(8),#tabelaFaltosos .tabela-reconvocacao td:nth-child(8){width:11%!important}
 #tabelaFaltosos .tabela-reconvocacao th:nth-child(9),#tabelaFaltosos .tabela-reconvocacao td:nth-child(9){width:8%!important}
 #tabelaFaltosos .tabela-reconvocacao th:nth-child(10),#tabelaFaltosos .tabela-reconvocacao td:nth-child(10){width:5%!important}
 #tabelaFaltosos .tabela-reconvocacao th:nth-child(11),#tabelaFaltosos .tabela-reconvocacao td:nth-child(11){width:5%!important}
-#tabelaFaltosos .tabela-reconvocacao th:nth-child(12),#tabelaFaltosos .tabela-reconvocacao td:nth-child(12){width:7%!important}
-#tabelaFaltosos .tabela-reconvocacao th:nth-child(13),#tabelaFaltosos .tabela-reconvocacao td:nth-child(13){width:4%!important}
+#tabelaFaltosos .tabela-reconvocacao th:nth-child(12),#tabelaFaltosos .tabela-reconvocacao td:nth-child(12){width:8%!important}
+#tabelaFaltosos .tabela-reconvocacao th:nth-child(13),#tabelaFaltosos .tabela-reconvocacao td:nth-child(13){width:5%!important}
 @media(max-width:1280px){
  .painel-topbar{grid-template-columns:minmax(220px,1fr) auto!important}
  .painel-topbar-status{flex-wrap:wrap!important}
