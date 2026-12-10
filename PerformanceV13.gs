@@ -7,7 +7,7 @@
    - entrega cada módulo sob demanda.
 ========================================================= */
 
-const PERF13_PREFIXO = "ASOS_V16_CICLOS_";
+const PERF13_PREFIXO = "ASOS_V16_CICLOS_PAINEL_";
 const PERF13_TTL = 1800;
 const PERF13_PARTE = 80000;
 const PERF13_MAX_PARTES = 50;
@@ -23,6 +23,19 @@ function obterResumoPortalV13(dataInicio, dataFim, forcarAtualizacao) {
 }
 
 function obterModuloPortalV13(modulo, dataInicio, dataFim, forcarAtualizacao) {
+  const resultado = montarModuloPortalV13_(modulo, dataInicio, dataFim, forcarAtualizacao);
+  if (!resultado.convocar) return resultado;
+  const todos = resultado.convocar.todos;
+  return Object.assign({}, resultado, {
+    convocar: {
+      todos: todos,
+      pendentes: todos.filter(c => !ehAsoRealizado(c)),
+      realizados: todos.filter(ehAsoRealizado)
+    }
+  });
+}
+
+function montarModuloPortalV13_(modulo, dataInicio, dataFim, forcarAtualizacao) {
   validarPeriodoV13_(dataInicio, dataFim);
   const nome = normalizarTexto(modulo || "");
   const modulosGlobais = new Set(["FALTOSOS", "PENDENCIAS", "PRIORIDADE", "VENCIDOS", "COLABORADORES"]);
@@ -49,20 +62,13 @@ function obterModuloPortalV13(modulo, dataInicio, dataFim, forcarAtualizacao) {
     case "CONVOCAR": {
       const todos = gerarListaConvocar(lista, dataInicio, dataFim)
         .filter(c => !c.asoRealizadoValido);
-      resultado = {
-        convocar: {
-          todos: todos,
-          pendentes: todos.filter(c => !ehAsoRealizado(c)),
-          realizados: todos.filter(ehAsoRealizado)
-        }
-      };
+      resultado = { convocar: { todos: todos } };
       break;
     }
     case "FALTOSOS":
     case "PENDENCIAS": {
       const pendencias = contexto.pendencias || { operacionais: [] };
       resultado = { pendencias: pendencias, faltosos: pendencias.operacionais || [] };
-      aplicarHistoricoEnviosPendencias(resultado);
       break;
     }
     case "PRIORIDADE": {
@@ -112,10 +118,9 @@ function obterModuloPortalV13(modulo, dataInicio, dataFim, forcarAtualizacao) {
       throw new Error("Módulo inválido: " + modulo);
   }
 
-  aplicarHistoricoEnviosPendencias(resultado);
   resultado.__contextoV13 = contexto.origemCache || "nova";
   salvarCacheV13_(chave, resultado);
-  return resultado;
+  return aplicarHistoricoEnviosPendencias(resultado);
 }
 
 function obterIndicadoresPortalV14_6_(contexto, dataInicio, dataFim) {
@@ -225,7 +230,7 @@ function montarEventosAgendaPorMatriculaV13_() {
       statusNorm: statusNorm,
       tipo: tipo,
       tipoNorm: tipoNorm,
-      linhaAgenda: cfg.linhaDados + 2 + idxLinha,
+      linhaAgenda: cfg.linhaDados + 1 + idxLinha,
       ehAsoRealizado: ehAsoRealizado,
       ehNaoCompareceu: ehNaoCompareceu,
       ehReagendou: ehReagendou,
@@ -257,7 +262,7 @@ function chaveCacheV13_(sufixo) {
   const revisao = typeof obterRevisaoCacheV133_ === "function"
     ? obterRevisaoCacheV133_()
     : "SEM_REVISAO";
-  return (PERF13_PREFIXO + revisao + "_" + String(sufixo || "").replace(/[^A-Za-z0-9_\-]/g, "_"))
+  return (PERF13_PREFIXO + obterDiaCacheV133_() + "_" + revisao + "_" + String(sufixo || "").replace(/[^A-Za-z0-9_\-]/g, "_"))
     .substring(0, 220);
 }
 

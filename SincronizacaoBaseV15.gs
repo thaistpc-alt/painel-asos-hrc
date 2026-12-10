@@ -37,6 +37,7 @@ function sincronizarBaseV15_(invalidarCache, forcarAtualizacao) {
 
   const inicioTotal = Date.now();
   const etapas = [];
+  let gravacaoIniciada = false;
 
   function medir(nome, fn) {
     const inicio = Date.now();
@@ -141,6 +142,7 @@ function sincronizarBaseV15_(invalidarCache, forcarAtualizacao) {
     });
     marcarMatriculasAmbiguasPortal_(colaboradores);
 
+    gravacaoIniciada = true;
     medir("Materializar AGENDA", function() {
       escreverMatrizV15_(destinoAgenda, dadosAgenda, BASE_V15.COLUNAS_AGENDA);
     });
@@ -184,6 +186,7 @@ function sincronizarBaseV15_(invalidarCache, forcarAtualizacao) {
       ["COLABORADORES_ATIVOS_BASE", String(colaboradores.length), "Registros materializados na FONTEpainel", "Apps Script"]
     ]);
 
+    medir("Confirmar gravações", function() { SpreadsheetApp.flush(); });
     if (invalidarCache !== false && typeof avancarRevisaoCacheV133_ === "function") {
       avancarRevisaoCacheV133_();
     }
@@ -202,6 +205,9 @@ function sincronizarBaseV15_(invalidarCache, forcarAtualizacao) {
 
     console.log(JSON.stringify(resultado, null, 2));
     return resultado;
+  } catch (erro) {
+    if (gravacaoIniciada && typeof avancarRevisaoCacheV133_ === "function") avancarRevisaoCacheV133_();
+    throw erro;
   } finally {
     lock.releaseLock();
   }

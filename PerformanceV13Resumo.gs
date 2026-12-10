@@ -28,10 +28,10 @@ function obterResumoPortalV13Leve(dataInicio, dataFim, forcarAtualizacao) {
      permanecem em Convocar e também aparecem em Pendências. */
   const convocar = gerarListaConvocar(lista, dataInicio, dataFim)
     .filter(c => !c.asoRealizadoValido);
-  aplicarHistoricoEnviosPendencias({ convocar: { todos: convocar } });
 
-  const complementares = gerarExamesComplementares(lista, dataInicio, dataFim)
-    .filter(c => !c.asoRealizadoValido);
+  const complementares = gerarComplementaresDaConvocacao_(convocar);
+  const pendentes = convocar.filter(c => !ehAsoRealizado(c));
+  const realizados = convocar.filter(ehAsoRealizado);
 
   let totalAgendados = 0;
   let totalCompareceram = 0;
@@ -73,8 +73,8 @@ function obterResumoPortalV13Leve(dataInicio, dataFim, forcarAtualizacao) {
       totalColaboradores: new Set(lista.map(c => String(c.mat || "").trim()).filter(Boolean)).size,
       totalCadastrosAmbiguos: lista.filter(c => c.matriculaDuplicada).length,
       totalConvocar: convocar.length,
-      totalConvocarPendentes: convocar.filter(c => !ehAsoRealizado(c)).length,
-      totalConvocarRealizados: convocar.filter(ehAsoRealizado).length,
+      totalConvocarPendentes: pendentes.length,
+      totalConvocarRealizados: realizados.length,
       totalAgendados: totalAgendados,
       totalCompareceram: totalCompareceram,
       totalFaltosos: (pendencias.operacionais || []).length,
@@ -87,11 +87,7 @@ function obterResumoPortalV13Leve(dataInicio, dataFim, forcarAtualizacao) {
   };
 
   salvarCacheV13_("MOD_CONVOCAR_" + dataInicio + "_" + dataFim, {
-    convocar: {
-      todos: convocar,
-      pendentes: convocar.filter(c => !ehAsoRealizado(c)),
-      realizados: convocar.filter(ehAsoRealizado)
-    },
+    convocar: { todos: convocar },
     __contextoV13: contexto.origemCache || "nova"
   });
 
@@ -114,17 +110,66 @@ function obterGraficoPortalV13(dataInicio, dataFim) {
 
   const contexto = construirContextoV13_(dataInicio, dataFim, false);
   const indicadores = obterIndicadoresPortalV14_6_(contexto, dataInicio, dataFim);
-  const mesAtual = Utilities.formatDate(new Date(), CONFIG.TIMEZONE, "yyyy-MM");
-  const resumoAteMesAtual = (indicadores.resumoMensal || []).filter(function(item) {
-    const mes = String(item.mesAnalise || item.mes || "");
-    return mes && (mes <= mesAtual || dataFim.slice(0,4) > mesAtual.slice(0,4));
-  });
-
   const resultado = {
     ano: indicadores.ano,
-    resumoMensal: resumoAteMesAtual,
+    resumoMensal: filtrarMesesGraficoASO_(indicadores, dataFim),
     origemContexto: contexto.origemCache || "nova"
   };
   salvarCacheV13_(chave, resultado);
   return resultado;
+}
+
+function filtrarMesesGraficoASO_(indicadores, dataFim) {
+  const mesAtual = Utilities.formatDate(new Date(), CONFIG.TIMEZONE, "yyyy-MM");
+  return (indicadores.resumoMensal || []).filter(item => {
+    const mes = String(item.mesAnalise || item.mes || "");
+    return mes && (mes <= mesAtual || dataFim.slice(0, 4) > mesAtual.slice(0, 4));
+  });
+}
+
+function carregarPainelASO(modulo, dataInicio, dataFim, sincronizar) {
+  validarPeriodoV13_(dataInicio, dataFim);
+  const sincronizacao = sincronizar ? sincronizarBaseV15_(true, false) : null;
+  const resumo = obterResumoPortalV13Leve(dataInicio, dataFim, false);
+  return {
+    resumo: resumo,
+    modulo: modulo ? obterModuloInterfaceASO(modulo, dataInicio, dataFim) : null,
+    fontesIguais: !!(sincronizacao && sincronizacao.ignorado)
+  };
+}
+
+function obterModuloInterfaceASO(modulo, dataInicio, dataFim) {
+  const dados = montarModuloPortalV13_(modulo, dataInicio, dataFim, false);
+  if (dados.convocar) {
+    const camposAgenda = [
+      "mat", "matricula", "matriculaCompleta", "nome", "funcao", "setor", "situacao",
+      "grupoConvocacao", "dataConvocarBR", "proximoVencimentoBR", "dataAgendada", "dataAgendadaBR",
+      "statusAgenda", "statusAgendaNorm", "informacoesAgenda", "ultimoEnvioConvocacao",
+      "totalConvocacoesEnviadas", "convocacaoBaixada", "destinatariosUltimaConvocacao", "diasParaVencer"
+    ];
+    const todos = dados.convocar.todos.map(item => {
+      const linha = { grupoComplementar: obterGrupoExameComplementar(item) };
+      camposAgenda.forEach(campo => {
+        if (item[campo] !== undefined) linha[campo] = item[campo];
+      });
+      return linha;
+    });
+    return { convocar: { todos: todos } };
+  }
+  if (dados.pendencias) {
+    const p = dados.pendencias;
+    return {
+      pendencias: {
+        necessitaReconvocacao: p.necessitaReconvocacao,
+        agendadosReagendados: p.agendadosReagendados
+      }
+    };
+  }
+  if (dados.indicadores) {
+    return {
+      indicadores: dados.indicadores,
+      mesesGrafico: filtrarMesesGraficoASO_(dados.indicadores, dataFim).map(i => i.mesAnalise || i.mes)
+    };
+  }
+  return dados;
 }

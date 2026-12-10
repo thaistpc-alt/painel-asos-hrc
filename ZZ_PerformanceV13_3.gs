@@ -11,6 +11,12 @@ const PERF133_TTL_MS = 30 * 60 * 1000;
 const PERF133_CHAVE_CONTEXTO = "CONTEXTO_GLOBAL";
 const PERF133_PROP_REVISAO = "ASOS_V14_REVISAO_CACHE";
 var PERF133_REVISAO_MEMORIA = "";
+var PERF133_DIA_MEMORIA = "";
+
+function obterDiaCacheV133_() {
+  if (!PERF133_DIA_MEMORIA) PERF133_DIA_MEMORIA = obterHojeISO();
+  return PERF133_DIA_MEMORIA;
+}
 
 function obterRevisaoCacheV133_() {
   if (PERF133_REVISAO_MEMORIA) return PERF133_REVISAO_MEMORIA;
@@ -20,7 +26,7 @@ function obterRevisaoCacheV133_() {
 }
 
 function avancarRevisaoCacheV133_() {
-  const revisao = "V14_" + new Date().getTime();
+  const revisao = "V14_" + Utilities.getUuid();
   PropertiesService.getScriptProperties().setProperty(PERF133_PROP_REVISAO, revisao);
   PERF133_REVISAO_MEMORIA = revisao;
   PERF13_MEMORIA = {};
@@ -36,7 +42,7 @@ desserializarCacheV13_ = function(base64) {
 };
 
 function chaveContextoV133_() {
-  return PERF133_PREFIXO + obterRevisaoCacheV133_() + "_" + PERF133_CHAVE_CONTEXTO;
+  return PERF133_PREFIXO + obterRevisaoCacheV133_() + "_" + obterDiaCacheV133_() + "_" + PERF133_CHAVE_CONTEXTO;
 }
 
 function limparContextosAntigosPropriedadesV133_(propriedades, chaveAtual) {

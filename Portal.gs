@@ -330,30 +330,28 @@ function aplicarHistoricoEnviosPendencias(dadosPortal) {
     dadosPortal.faltosos || []
   ];
 
-  const matriculas = [];
-  listas.forEach(lista => {
-    (lista || []).forEach(item => {
-      const mat = String(item.mat || "").trim();
-      if (mat) matriculas.push(mat);
-    });
+  const itens = new Set(listas.flat());
+  if (!itens.size) return dadosPortal;
+  const matriculas = new Set();
+  itens.forEach(item => {
+    const mat = String(item.mat || "").trim();
+    if (mat) matriculas.add(mat);
   });
 
   const historico = typeof obterResumoHistoricoEnviosConvocacao === "function"
-    ? obterResumoHistoricoEnviosConvocacao(Array.from(new Set(matriculas)))
+    ? obterResumoHistoricoEnviosConvocacao(Array.from(matriculas))
     : {};
 
-  listas.forEach(lista => {
-    (lista || []).forEach(item => {
-      const h = historico[String(item.mat || "").trim()] || {};
-      const envio = String(h.ultimoEnvioEm || "");
-      const novoCiclo = !!item.grupoConvocacao && !!item.dataBaseCiclo &&
-        (!envio || envio.slice(0,10) <= item.dataBaseCiclo);
-      item.totalConvocacoesEnviadas = novoCiclo ? 0 : (Number(h.totalEnvios) || 0);
-      item.ultimoEnvioConvocacao = novoCiclo ? "" : envio;
-      item.destinatariosUltimaConvocacao = novoCiclo ? "" : (h.destinatarios || []).join(", ");
-      item.temThreadConvocacao = !novoCiclo && !!h.threadId;
-      if (novoCiclo) item.convocacaoBaixada = "";
-    });
+  itens.forEach(item => {
+    const h = historico[String(item.mat || "").trim()] || {};
+    const envio = String(h.ultimoEnvioEm || "");
+    const novoCiclo = !!item.grupoConvocacao && !!item.dataBaseCiclo &&
+      (!envio || envio.slice(0, 10) <= item.dataBaseCiclo);
+    item.totalConvocacoesEnviadas = novoCiclo ? 0 : (Number(h.totalEnvios) || 0);
+    item.ultimoEnvioConvocacao = novoCiclo ? "" : envio;
+    item.destinatariosUltimaConvocacao = novoCiclo ? "" : (h.destinatarios || []).join(", ");
+    item.temThreadConvocacao = !novoCiclo && !!h.threadId;
+    if (novoCiclo) item.convocacaoBaixada = "";
   });
 
   return dadosPortal;
@@ -363,15 +361,19 @@ function aplicarHistoricoEnviosPendencias(dadosPortal) {
 function consultarDiagnosticoASO(termo) {
   const consulta = normalizarTexto(String(termo || "").trim());
   if (consulta.length < 2) return { consulta: String(termo || ""), resultados: [], mensagem: "Digite pelo menos 2 caracteres." };
-  const lista = lerFontePainel();
-  const eventos = montarEventosAgendaPorMatricula();
-  aplicarOcorrenciasAgenda(lista, eventos);
-  aplicarAsoRealizadoAgenda(lista, eventos);
-  prepararFlagsPortal(lista);
-  const pendencias = gerarPendencias(lista, eventos).operacionais;
-  const encontrados = lista.filter(c =>
+  const encontrados = lerFontePainel().filter(c =>
     normalizarTexto([c.nome, c.mat, c.matriculaCompleta, c.funcao, c.setor].join(" ")).includes(consulta)
   ).slice(0, 20);
+  if (!encontrados.length) {
+    return { consulta: String(termo || ""), resultados: [], mensagem: "Nenhum colaborador encontrado na FONTEpainel." };
+  }
+
+  const chaves = new Set(encontrados.flatMap(c => obterChavesMatricula(c.mat, c.matriculaCompleta)));
+  const eventos = montarEventosAgendaPorMatricula(chaves);
+  aplicarOcorrenciasAgenda(encontrados, eventos);
+  aplicarAsoRealizadoAgenda(encontrados, eventos);
+  prepararFlagsPortal(encontrados);
+  const pendencias = gerarPendencias(encontrados, eventos).operacionais;
   const resultados = encontrados.map(c => {
     const p = pendencias.find(x => String(x.mat) === String(c.mat));
     const ev = obterEventosPorColaborador(eventos, c).map(e => ({
@@ -867,7 +869,7 @@ function montarItemPendencia(colaborador, evento, qtdOcorrencias) {
   });
 }
 
-function montarEventosAgendaPorMatricula() {
+function montarEventosAgendaPorMatricula(chavesConsulta) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const aba = ss.getSheetByName(CONFIG.ABA_AGENDA);
   const mapaEventos = new Map();
@@ -890,6 +892,8 @@ function montarEventosAgendaPorMatricula() {
     const l = valores[i];
     const mat = String(l[cfg.colMatricula] || "").trim();
     if (!mat) continue;
+    const chaves = obterChavesMatricula(mat, "");
+    if (chavesConsulta && !chaves.some(chave => chavesConsulta.has(chave))) continue;
 
     const data = formatarDataISO(l[cfg.colData]);
     const status = valorTexto(l[cfg.colStatus]);
@@ -945,8 +949,6 @@ function montarEventosAgendaPorMatricula() {
   ehReagendou: ehReagendou,
   ehCancelado: ehCancelado
 };
-
-    const chaves = obterChavesMatricula(mat, "");
 
     chaves.forEach(chave => {
       if (!mapaEventos.has(chave)) mapaEventos.set(chave, []);
@@ -1081,7 +1083,11 @@ function ordenarPorDataAgendada(a, b) {
 }
 
 function gerarExamesComplementares(lista, dataInicio, dataFim) {
-  return gerarListaConvocar(lista, dataInicio, dataFim)
+  return gerarComplementaresDaConvocacao_(gerarListaConvocar(lista, dataInicio, dataFim));
+}
+
+function gerarComplementaresDaConvocacao_(convocar) {
+  return convocar
     .filter(c => colaboradorExigeExameComplementar(c))
     .map(c => Object.assign({}, c, {
       grupoComplementar: obterGrupoExameComplementar(c),
