@@ -99,7 +99,7 @@ body.menu-fechado{padding-left:76px!important}.menu-fechado .painel-sidebar{widt
   function carregarGrafico(){
     if(graficoCarregado)return;
     const p=periodo();
-    google.script.run.withSuccessHandler(r=>{graficoCarregado=true;renderGrafico(r)}).withFailureHandler(()=>{const el=document.getElementById('dashboardGraficoConteudo');if(el){el.className='grafico-vazio';el.textContent='Não foi possível carregar o gráfico.'}}).obterGraficoPortalV13(p.inicio,p.fim);
+    google.script.run.withSuccessHandler(r=>{const atual=periodo();if(atual.inicio!==p.inicio||atual.fim!==p.fim)return;graficoCarregado=true;renderGrafico(r)}).withFailureHandler(()=>{const el=document.getElementById('dashboardGraficoConteudo');if(el){el.className='grafico-vazio';el.textContent='Não foi possível carregar o gráfico.'}}).obterGraficoPortalV13(p.inicio,p.fim);
   }
 
   function agendarGrafico(){

@@ -11,7 +11,7 @@ Este documento registra as regras que o código V15 aplica após a revisão. Dat
 | Convocação: técnico em Radiologia | 15 dias corridos antes do vencimento. |
 | Convocação: demais funções | Último ASO + 10 meses. Para vencimentos em janeiro ou fevereiro, convocação no primeiro dia do próprio mês de vencimento, nunca no ano anterior. |
 | Um periódico anual | A periodicidade anual e a regra de convocação acima definem um ciclo por ano para as demais funções. Radiologia técnica permanece semestral. |
-| Filtro do período | A lista Agenda e convocação e Exames complementares usa exclusivamente a data de agendamento dentro do período selecionado. Data de convocação ou e-mail enviado não desloca o registro para outro mês. |
+| Filtro do período | Agendamentos válidos são filtrados pela data agendada. Sem agendamento do ciclo, a data de convocação gera a fila Pendente de agendamento, sem habilitar PDF/e-mail. |
 | Pendência | Ocorrências periódicas com `Não compareceu ASO`, `Reagendou` ou `Cancelado` podem abrir pendência. ASO demissional realizado encerra qualquer pendência. ASOs admissionais, periódicos, de retorno ao trabalho ou de mudança de risco realizados no ano calendário vigente encerram pendências; não há janela de 90 dias. Técnico(a) em Radiologia precisa completar dois ASOs qualificáveis no ano vigente para encerrar a pendência por essa regra. ASOs realizados em anos anteriores não encerram a pendência atual. |
 | Prioridade | Vencimento de hoje até 30 dias, inclusive (0–30). |
 | Atrasado | Vencimento anterior a hoje. Separado entre situação `Ativo` e demais situações. |
@@ -31,3 +31,7 @@ Estas condições não foram especificadas nas regras novas e ficam destacadas p
 ## Colunas legadas
 
 `Data limite` permanece no espelho para compatibilidade e recebe a mesma data calculada de convocação. Não representa um prazo adicional. A coluna visível no painel foi renomeada para `Vencimento` e agora aponta para o vencimento calculado.
+
+## V16 — transição de ano e ciclos
+
+O último ASO qualificável efetivamente realizado (FONTEpainel ou AGENDA) é a base do próximo ciclo. A realização antiga não bloqueia o próximo. A regra anual preserva janeiro/fevereiro no próprio mês do vencimento; o vencimento real não é deslocado. A fila planejada não inventa realizações futuras. A pendência é examinada pelo ano da ocorrência e realizações qualificáveis daquele ano ou posteriores; demissional encerra. O cache de indicadores é separado pelo intervalo e os namespaces foram versionados. O histórico de envios anterior permanece armazenado, mas não sinaliza envio do novo ciclo.

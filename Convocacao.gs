@@ -294,7 +294,8 @@ function motivoNaoBaixarConvocacao(c, dataInicio, dataFim) {
     return "Situação diferente de Ativo/Férias";
   }
 
-  if (c.asoRealizadoValido) {
+  if (c.asoRealizadoValido || (c.dataBaseCiclo && c.dataAgendada <= c.dataBaseCiclo) ||
+      (c.dataBaseCiclo && Number(c.periodicidade) !== 6 && c.dataAgendada.slice(0,4) <= c.dataBaseCiclo.slice(0,4))) {
     return "ASO periódico já realizado";
   }
 

@@ -283,7 +283,7 @@ function obterDadosPortal(dataInicio, dataFim, forcarAtualizacao) {
     vencidosOutros: vencidosOutros,
     examesComplementares: examesComplementares,
     colaboradores: gerarColaboradoresPortal(lista),
-    indicadores: gerarIndicadores(lista)
+    indicadores: gerarIndicadores(lista, dataInicio, dataFim)
   };
 
   salvarCachePortal(chaveCache, resultado);
@@ -345,10 +345,14 @@ function aplicarHistoricoEnviosPendencias(dadosPortal) {
   listas.forEach(lista => {
     (lista || []).forEach(item => {
       const h = historico[String(item.mat || "").trim()] || {};
-      item.totalConvocacoesEnviadas = Number(h.totalEnvios) || 0;
-      item.ultimoEnvioConvocacao = h.ultimoEnvioEm || "";
-      item.destinatariosUltimaConvocacao = (h.destinatarios || []).join(", ");
-      item.temThreadConvocacao = !!h.threadId;
+      const envio = String(h.ultimoEnvioEm || "");
+      const novoCiclo = !!item.grupoConvocacao && !!item.dataBaseCiclo &&
+        (!envio || envio.slice(0,10) <= item.dataBaseCiclo);
+      item.totalConvocacoesEnviadas = novoCiclo ? 0 : (Number(h.totalEnvios) || 0);
+      item.ultimoEnvioConvocacao = novoCiclo ? "" : envio;
+      item.destinatariosUltimaConvocacao = novoCiclo ? "" : (h.destinatarios || []).join(", ");
+      item.temThreadConvocacao = !novoCiclo && !!h.threadId;
+      if (novoCiclo) item.convocacaoBaixada = "";
     });
   });
 
@@ -378,7 +382,7 @@ function consultarDiagnosticoASO(termo) {
     const explicacao = c.matriculaDuplicada
       ? "Cadastro ambíguo: há matrícula duplicada na FONTEpainel. O registro está impedido de entrar em ações até revisão da fonte."
       : p
-        ? "Pendente porque a AGENDA contém ocorrência periódica com status " + (p.statusPendencia || p.statusAgenda || "Não compareceu/Reagendou/Cancelado") + " em " + (p.dataUltimaPendenciaBR || "data não informada") + ", sem ASO qualificável no ano vigente; Técnico em Radiologia precisa completar dois no ano."
+        ? "Pendente porque a AGENDA contém ocorrência periódica com status " + (p.statusPendencia || p.statusAgenda || "Não compareceu/Reagendou/Cancelado") + " em " + (p.dataUltimaPendenciaBR || "data não informada") + ", sem encerramento pela regra anual da pendência; Técnico em Radiologia precisa completar dois no ano."
         : c.asoDemissionalRealizado
           ? "Há ASO demissional realizado registrado; conforme a regra vigente, nenhuma pendência permanece."
           : c.asoRealizadoValido
@@ -387,7 +391,7 @@ function consultarDiagnosticoASO(termo) {
     return {
       matricula: c.mat, nome: c.nome, funcao: c.funcao, situacao: c.situacao,
       linhaFonte: c.linha, matriculaDuplicada: !!c.matriculaDuplicada,
-      ultimoAso: c.dataUltimoAso || "", tipoUltimoAso: base, periodicidade: c.periodicidade,
+      ultimoAso: c.dataBaseCiclo || c.dataUltimoAso || "", tipoUltimoAso: base, periodicidade: c.periodicidade,
       vencimento: c.proximoVencimento || "", convocacao: c.dataConvocar || "",
       pendencia: p ? { data: p.dataUltimaPendencia || "", status: p.statusPendencia || p.statusAgenda || "", linhaAgenda: p.linhaAgenda || "" } : null,
       eventosAgenda: ev.slice(-12), explicacao: explicacao
@@ -584,6 +588,7 @@ function aplicarAsoRealizadoAgenda(lista, eventosPorMatricula) {
       c.tipoAsoRealizadoAgenda = ultimoRealizado.tipo || "Periódico";
     }
 
+    atualizarCicloOperacionalV16_(c, eventosComData, hojeISO);
     c.statusGeral = calcularStatusGeralPortalV14_7_(c, hojeISO);
     c.statusGeralNorm = normalizarTexto(c.statusGeral);
   });
@@ -599,7 +604,7 @@ function calcularStatusGeralPortalV14_7_(c, hojeISO) {
   if (
     dataPeriodico &&
     vencimento &&
-    dataPeriodico.substring(0, 4) === vencimento.substring(0, 4)
+    (!c.dataBaseCiclo || dataPeriodico > c.dataBaseCiclo)
   ) {
     if (statusPeriodico.includes("ASO REALIZADO")) return "REALIZADO";
     return "AGENDADO";
@@ -612,31 +617,48 @@ function calcularStatusGeralPortalV14_7_(c, hojeISO) {
   return "EM DIA";
 }
 
+function atualizarCicloOperacionalV16_(c, eventos, hojeISO) {
+  const baseFonte = String(c.dataUltimoAso || "");
+  const realizados = (eventos || []).filter(e => e.ehAsoRealizado && e.data &&
+    e.data <= hojeISO && ehTipoAsoQualificaPendencia_(e.tipoNorm || e.tipo));
+  const datas = realizados.map(e => e.data).concat(baseFonte && baseFonte <= hojeISO ? [baseFonte] : []);
+  const base = datas.sort().pop() || baseFonte;
+  const periodicidade = Number(c.periodicidade) || periodicidadeFonteV15_(c.funcao);
+  c.periodicidade = periodicidade;
+  c.dataBaseCiclo = base;
+  c.dataBase = base;
+  c.dataUltimoAsoEfetiva = base;
+  if (base) {
+    c.proximoVencimento = adicionarMeses(base, periodicidade);
+    c.proximoVencimentoBR = formatarDataBR(c.proximoVencimento);
+    c.dataConvocar = calcularDataConvocarV15_(base, c.proximoVencimento, periodicidade);
+    c.dataConvocarBR = formatarDataBR(c.dataConvocar);
+    c.dataLimite = c.dataConvocar;
+    c.dataLimiteBR = c.dataConvocarBR;
+    c.diasParaVencer = calcularDiferencaDias(c.proximoVencimento, hojeISO);
+    c.prioridade = definirPrioridade(c.diasParaVencer);
+  }
+  // AGENDA do ciclo anterior é histórico, não é o agendamento do próximo ciclo.
+  const periodicos = (eventos || []).filter(e => ehEventoPeriodicoAgenda(e) && e.data &&
+    (!base || e.data > base) &&
+    (periodicidade === 6 || !base || e.data.slice(0,4) > base.slice(0,4)));
+  const ultimo = periodicos[periodicos.length - 1];
+  const utilizavel = ultimo && !ultimo.ehAsoRealizado && !ultimo.ehCancelado &&
+    !ultimo.ehNaoCompareceu && !ultimo.ehReagendou;
+  c.dataAgendada = utilizavel ? ultimo.data : "";
+  c.dataAgendadaBR = formatarDataBR(c.dataAgendada);
+  c.statusAgenda = ultimo ? valorTexto(ultimo.status) : "";
+  c.statusAgendaNorm = normalizarTexto(c.statusAgenda);
+}
+
 function temAsoRealizadoValido(c) {
   if (!c) return false;
-
-  const anoVigente = String(obterHojeISO()).slice(0, 4);
-  let quantidade = Number(c.asosRealizadosNoAnoVigente) || 0;
-  const dataUltimoFonte = String(c.dataUltimoAso || "");
-  const dataRealizadoAgenda = String(c.dataAsoRealizadoAgenda || "");
-  if (
-    dataRealizadoAgenda.slice(0, 4) === anoVigente &&
-    ehTipoAsoQualificaPendencia_(c.tipoAsoRealizadoAgenda || "PERIODICO")
-  ) {
-    quantidade = Math.max(quantidade, 1);
-  }
-  if (
-    dataUltimoFonte.slice(0, 4) === anoVigente &&
-    ehTipoAsoQualificaPendencia_(c.tipoExame || "") &&
-    !String(c.dataAsoRealizadoAgenda || "").startsWith(anoVigente)
-  ) {
-    quantidade = Math.max(quantidade, 1);
-  }
-
-  const periodicidade = Number(c.periodicidade) ||
-    periodicidadeFonteV15_(valorTexto(c.funcao || ""));
-  const limiteAnual = periodicidade === 6 ? 2 : 1;
-  return quantidade >= limiteAnual;
+  const base = String(c.dataBaseCiclo || c.dataUltimoAso || "");
+  const realizado = String(c.dataAsoRealizadoAgenda || "");
+  if (!realizado || realizado > obterHojeISO() || (base && realizado <= base)) return false;
+  // Um exame histórico não quita o próximo ciclo; semestral não é limitado ao ano civil.
+  const periodicidade = Number(c.periodicidade) || periodicidadeFonteV15_(c.funcao);
+  return periodicidade === 6 || !base || realizado.slice(0,4) > base.slice(0,4);
 }
 
 function dataMaiorQue(dataA, dataB) {
@@ -697,9 +719,9 @@ function obterEventosPorColaborador(eventosPorMatricula, colaborador) {
   return eventos;
 }
 
-function deveIgnorarPendenciaPorAsoNoAno_(colaborador, eventos) {
-  const anoVigente = String(obterHojeISO()).slice(0, 4);
-  const realizados = (eventos || []).filter(e => e && e.ehAsoRealizado && e.data);
+function deveIgnorarPendenciaPorAsoNoAno_(colaborador, eventos, dataPendencia) {
+  const anoVigente = String(dataPendencia || obterHojeISO()).slice(0, 4);
+  const realizados = (eventos || []).filter(e => e && e.ehAsoRealizado && e.data && e.data <= obterHojeISO());
   const demissionalNaAgenda = realizados.some(e =>
     normalizarTexto(e.tipoNorm || e.tipo || "").includes("DEMISSIONAL")
   );
@@ -707,25 +729,19 @@ function deveIgnorarPendenciaPorAsoNoAno_(colaborador, eventos) {
     .includes("DEMISSIONAL") && !!(colaborador && colaborador.dataUltimoAso);
   if (demissionalNaAgenda || demissionalNaFonte) return true;
 
-  const chaves = new Set();
-  realizados
-    .filter(e =>
-      String(e.data || "").slice(0, 4) === anoVigente &&
-      ehTipoAsoQualificaPendencia_(e.tipoNorm || e.tipo)
-    )
-    .forEach(e => chaves.add(String(e.data) + "|" + normalizarTexto(e.tipoNorm || e.tipo || "")));
-
-  const dataFonte = String(colaborador && colaborador.dataUltimoAso || "");
-  if (dataFonte.slice(0, 4) === anoVigente &&
-      ehTipoAsoQualificaPendencia_(colaborador && colaborador.tipoExame || "") &&
-      !realizados.some(e => String(e.data || "") === dataFonte)) {
-    chaves.add(dataFonte + "|" + normalizarTexto(colaborador.tipoExame || ""));
+  const porAno = new Map();
+  function adicionar(data) {
+    if (!data || data > obterHojeISO() || data.slice(0,4) < anoVigente) return;
+    const ano = data.slice(0,4);
+    if (!porAno.has(ano)) porAno.set(ano, new Set());
+    porAno.get(ano).add(data);
   }
-
+  realizados.filter(e => ehTipoAsoQualificaPendencia_(e.tipoNorm || e.tipo)).forEach(e => adicionar(e.data));
+  if (ehTipoAsoQualificaPendencia_(colaborador && colaborador.tipoExame || "")) adicionar(String(colaborador.dataUltimoAso || ""));
   const periodicidade = Number(colaborador && colaborador.periodicidade) ||
     periodicidadeFonteV15_(valorTexto(colaborador && colaborador.funcao || ""));
   const limiteAnual = periodicidade === 6 ? 2 : 1;
-  return chaves.size >= limiteAnual;
+  return Array.from(porAno.values()).some(datas => datas.size >= limiteAnual);
 }
 
 function gerarPendencias(lista, eventosPorMatriculaParam) {
@@ -743,14 +759,15 @@ function gerarPendencias(lista, eventosPorMatriculaParam) {
 
     // A lista já vem consolidada, sem duplicidades e em ordem cronológica.
     const eventos = obterEventosPorColaborador(eventosPorMatricula, colaborador);
-    if (deveIgnorarPendenciaPorAsoNoAno_(colaborador, eventos)) return;
     const eventosPendencia = eventos.filter(e =>
       ehEventoPeriodicoAgenda(e) &&
-      (e.ehNaoCompareceu || e.ehReagendou || e.ehCancelado)
+      (e.ehNaoCompareceu || e.ehReagendou || e.ehCancelado) &&
+      !deveIgnorarPendenciaPorAsoNoAno_(colaborador, eventos, e.data)
     );
 
     // Fallback: quando a aba AGENDA não possui histórico/status legível, usa o status atual da FONTEpainel.
-    if (eventosPendencia.length === 0 && ehNaoCompareceuOuReagendou(colaborador)) {
+    if (eventosPendencia.length === 0 && ehNaoCompareceuOuReagendou(colaborador) &&
+        !deveIgnorarPendenciaPorAsoNoAno_(colaborador, eventos, colaborador.dataUltimoEventoPeriodico || colaborador.dataConvocar)) {
       eventosPendencia.push({
         mat: mat,
         data: colaborador.dataAgendada || colaborador.dataConvocar || "",
@@ -1030,6 +1047,10 @@ function gerarListaConvocar(lista, dataInicio, dataFim) {
         dataReferencia = c.dataAgendada;
       }
 
+      if (!grupo && !c.dataAgendada && noPeriodo(c.dataConvocar, dataInicio, dataFim)) {
+        grupo = "Pendente de agendamento";
+        dataReferencia = c.dataConvocar;
+      }
       if (!grupo) return null;
 
       return Object.assign({}, c, {
@@ -1121,11 +1142,11 @@ function gerarColaboradoresPortal(lista) {
         !!dataPeriodicoRealizado &&
         (!c.dataUltimoAso || dataMaiorQue(dataPeriodicoRealizado, c.dataUltimoAso));
 
-      const dataUltimoAsoEfetiva = usarAgendaComoUltimoAso
+      const dataUltimoAsoEfetiva = c.dataBaseCiclo || (usarAgendaComoUltimoAso
         ? dataPeriodicoRealizado
-        : (c.dataUltimoAso || "");
+        : (c.dataUltimoAso || ""));
 
-      const proximoVencimentoEfetivo =
+      const proximoVencimentoEfetivo = c.dataBaseCiclo ? c.proximoVencimento :
         usarAgendaComoUltimoAso && Number(c.periodicidade) > 0
           ? adicionarMeses(dataUltimoAsoEfetiva, Number(c.periodicidade))
           : (c.proximoVencimento || "");

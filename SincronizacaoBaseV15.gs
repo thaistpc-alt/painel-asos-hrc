@@ -448,7 +448,9 @@ function calcularDataConvocarV15_(ultimoAso, vencimento, periodicidade) {
   if (vencimento.substring(5, 7) === "01" || vencimento.substring(5, 7) === "02") {
     return vencimento.substring(0, 7) + "-01";
   }
-  return candidata;
+  // Não antecipa um novo periódico para o mesmo ano do último ASO.
+  const primeiroDiaAnoSeguinte = (Number(ultimoAso.slice(0,4)) + 1) + "-01-01";
+  return candidata < primeiroDiaAnoSeguinte ? primeiroDiaAnoSeguinte : candidata;
 }
 
 function calcularDataLimiteV15_(ultimoAso, vencimento, periodicidade) {

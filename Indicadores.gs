@@ -7,15 +7,16 @@
  * - No prazo: ASO realizado com 30 dias ou mais antes do vencimento.
  * - Menos de 30 dias e atrasados ficam detalhados para análise nominal.
  */
-function gerarIndicadores(lista) {
-  const anoVigente = obterAnoVigente();
+function gerarIndicadores(lista, dataInicio, dataFim) {
+  const anoVigente = Number(String(dataInicio || "").slice(0,4)) || obterAnoVigente();
+  const anoFinal = Number(String(dataFim || "").slice(0,4)) || anoVigente;
   const hojeISO = obterHojeISO();
   const meses = {};
   const analisePorMes = {};
   const atrasadosAtuais = [];
 
-  for (let mes = 1; mes <= 12; mes++) {
-    const chave = `${anoVigente}-${String(mes).padStart(2, "0")}`;
+  for (let ano = anoVigente; ano <= anoFinal; ano++) for (let mes = 1; mes <= 12; mes++) {
+    const chave = `${ano}-${String(mes).padStart(2, "0")}`;
     const vencimentoAvaliado = adicionarMeses(`${chave}-01`, 1).substring(0, 7);
 
     meses[chave] = {
@@ -93,7 +94,7 @@ function gerarIndicadores(lista) {
   });
 
   return {
-    ano: anoVigente,
+    ano: anoVigente === anoFinal ? anoVigente : anoVigente + "–" + anoFinal,
     resumoMensal: Object.values(meses),
     analisePorMes: ordenarAnalisesPorMesIndicador(analisePorMes),
     atrasadosAtuais: ordenarItensAnaliseIndicador(atrasadosAtuais)
@@ -133,6 +134,13 @@ function obterEventosIndicadorASO(c) {
     }
   }
 
+  const baseEfetiva = c.dataBaseCiclo || dataUltimo;
+  if (baseEfetiva && baseEfetiva > dataUltimo) {
+    const vencimento = adicionarMeses(baseEfetiva, periodicidade);
+    if (vencimento && !eventos.some(e => e.dataPrevista === vencimento)) {
+      eventos.push({origem:"Próximo ciclo (AGENDA)",dataPrevista:vencimento,dataRealizada:"",antecedencia:null});
+    }
+  }
   return eventos;
 }
 
@@ -144,7 +152,7 @@ function obterDataRealizacaoPosteriorAoUltimoASO(c, dataUltimo) {
 
   const posteriores = candidatas
     .map(formatarDataISO)
-    .filter(data => data && data > dataUltimo)
+    .filter(data => data && data > dataUltimo && data <= obterHojeISO())
     .sort();
 
   return posteriores[0] || "";

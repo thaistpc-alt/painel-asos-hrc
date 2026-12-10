@@ -44,7 +44,7 @@ function obterResumoPortalV13Leve(dataInicio, dataFim, forcarAtualizacao) {
     if (c.matriculaDuplicada) return;
     if (noPeriodo(c.dataAgendada, dataInicio, dataFim)) {
       totalAgendados++;
-      if (c.temAsoRealizadoAgenda) totalCompareceram++;
+      if (ehAsoRealizado(c)) totalCompareceram++;
     }
     if (!c.asoRealizadoAgendaAtual && !c.asoRealizadoValido) {
       const dias = Number(c.diasParaVencer);
@@ -109,16 +109,16 @@ function obterResumoPortalV13Leve(dataInicio, dataFim, forcarAtualizacao) {
 
 function obterGraficoPortalV13(dataInicio, dataFim) {
   validarPeriodoV13_(dataInicio, dataFim);
-  const chave = "GRAFICO_GLOBAL_" + obterAnoVigente();
+  const chave = "GRAFICO_PERIODO_" + dataInicio + "_" + dataFim;
   const cacheado = obterCacheV13_(chave);
   if (cacheado) return cacheado;
 
   const contexto = construirContextoV13_(dataInicio, dataFim, false);
-  const indicadores = obterIndicadoresPortalV14_6_(contexto);
+  const indicadores = obterIndicadoresPortalV14_6_(contexto, dataInicio, dataFim);
   const mesAtual = Utilities.formatDate(new Date(), CONFIG.TIMEZONE, "yyyy-MM");
   const resumoAteMesAtual = (indicadores.resumoMensal || []).filter(function(item) {
     const mes = String(item.mesAnalise || item.mes || "");
-    return mes && mes <= mesAtual;
+    return mes && (mes <= mesAtual || dataFim.slice(0,4) > mesAtual.slice(0,4));
   });
 
   const resultado = {

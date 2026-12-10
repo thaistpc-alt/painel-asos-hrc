@@ -7,7 +7,7 @@
    - entrega cada módulo sob demanda.
 ========================================================= */
 
-const PERF13_PREFIXO = "ASOS_V15_1_";
+const PERF13_PREFIXO = "ASOS_V16_CICLOS_";
 const PERF13_TTL = 1800;
 const PERF13_PARTE = 80000;
 const PERF13_MAX_PARTES = 50;
@@ -25,7 +25,7 @@ function obterResumoPortalV13(dataInicio, dataFim, forcarAtualizacao) {
 function obterModuloPortalV13(modulo, dataInicio, dataFim, forcarAtualizacao) {
   validarPeriodoV13_(dataInicio, dataFim);
   const nome = normalizarTexto(modulo || "");
-  const modulosGlobais = new Set(["FALTOSOS", "PENDENCIAS", "PRIORIDADE", "VENCIDOS", "COLABORADORES", "INDICADORES"]);
+  const modulosGlobais = new Set(["FALTOSOS", "PENDENCIAS", "PRIORIDADE", "VENCIDOS", "COLABORADORES"]);
   const chave = modulosGlobais.has(nome)
     ? "MOD_" + nome + "_GLOBAL"
     : "MOD_" + nome + "_" + dataInicio + "_" + dataFim;
@@ -106,7 +106,7 @@ function obterModuloPortalV13(modulo, dataInicio, dataFim, forcarAtualizacao) {
       };
       break;
     case "INDICADORES":
-      resultado = { indicadores: obterIndicadoresPortalV14_6_(contexto) };
+      resultado = { indicadores: obterIndicadoresPortalV14_6_(contexto, dataInicio, dataFim) };
       break;
     default:
       throw new Error("Módulo inválido: " + modulo);
@@ -118,12 +118,12 @@ function obterModuloPortalV13(modulo, dataInicio, dataFim, forcarAtualizacao) {
   return resultado;
 }
 
-function obterIndicadoresPortalV14_6_(contexto) {
-  const chave = "INDICADORES_GLOBAL_" + obterAnoVigente();
+function obterIndicadoresPortalV14_6_(contexto, dataInicio, dataFim) {
+  const chave = "INDICADORES_PERIODO_" + dataInicio + "_" + dataFim;
   const cacheado = obterCacheV13_(chave);
   if (cacheado && Array.isArray(cacheado.resumoMensal)) return cacheado;
 
-  const indicadores = gerarIndicadores(contexto && contexto.lista ? contexto.lista : []);
+  const indicadores = gerarIndicadores(contexto && contexto.lista ? contexto.lista : [], dataInicio, dataFim);
   salvarCacheV13_(chave, indicadores);
   return indicadores;
 }

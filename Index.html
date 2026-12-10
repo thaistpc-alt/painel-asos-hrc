@@ -1843,7 +1843,8 @@
         const dataAgendadaPortal = formatarDataAgendadaConvocar(item);
         const matEsc = escaparAtributo(item.mat);
         const idStatus = idSeguroPortal(item.mat);
-        const checked = selecaoConvocacoes.has(String(item.mat)) ? "checked" : "";
+        const podeConvocar = !!item.dataAgendada && !realizado;
+        const checked = podeConvocar && selecaoConvocacoes.has(String(item.mat)) ? "checked" : "";
         const emailJaEnviado = Number(item.totalConvocacoesEnviadas) > 0 || !!String(item.convocacaoBaixada || "").trim();
         const tituloEnvio = emailJaEnviado
           ? "E-mail enviado com sucesso" +
@@ -1856,7 +1857,7 @@
 
         html += `
           <tr class="${realizado ? "linha-realizado" : ""}" data-mat="${matEsc}">
-            <td class="check-coluna"><input type="checkbox" class="check-lote" data-mat="${matEsc}" ${checked} onchange="atualizarSelecaoConvocacao(this)"></td>
+            <td class="check-coluna"><input type="checkbox" class="check-lote" data-mat="${matEsc}" ${checked} ${podeConvocar ? "" : "disabled"} onchange="atualizarSelecaoConvocacao(this)"></td>
             <td>${escaparHtml(item.mat)}</td>
             <td>${escaparHtml(item.nome)}</td>
             <td>${escaparHtml(item.funcao)}</td>
@@ -1871,7 +1872,7 @@
             <td>${escaparHtml(item.diasParaVencer)}</td>
             
             <td>
-              <button title="Gerar PDF" onclick="gerarIndividual('${escaparAtributo(item.mat)}')">
+              <button title="Gerar PDF" ${podeConvocar ? "" : "disabled"} onclick="gerarIndividual('${escaparAtributo(item.mat)}')">
                 PDF
               </button>
             </td>
@@ -2342,7 +2343,7 @@
       if (!indicadores) return;
 
       document.getElementById("infoAnoIndicador").innerHTML =
-        `<span class="badge">Ano vigente: ${indicadores.ano}</span>`;
+        `<span class="badge">Ano selecionado: ${indicadores.ano}</span>`;
 
       prepararSeletorMesIndicador(indicadores);
       renderizarGraficoMetaMensal(indicadores.resumoMensal);
@@ -2588,7 +2589,7 @@
     }
 
     function marcarConvocacoesVisiveis(marcar) {
-      document.querySelectorAll("#tabelaConvocar .check-lote").forEach(chk => {
+      document.querySelectorAll("#tabelaConvocar .check-lote:not(:disabled)").forEach(chk => {
         chk.checked = marcar;
         const mat = String(chk.dataset.mat || "");
         if (!mat) return;
@@ -2602,13 +2603,13 @@
     }
 
     function obterMatriculasVisiveisConvocar() {
-      return Array.from(document.querySelectorAll("#tabelaConvocar .check-lote"))
+      return Array.from(document.querySelectorAll("#tabelaConvocar .check-lote:not(:disabled)"))
         .map(chk => String(chk.dataset.mat || ""))
         .filter(Boolean);
     }
 
     function obterMatriculasSelecionadasVisiveis() {
-      return Array.from(document.querySelectorAll("#tabelaConvocar .check-lote:checked"))
+      return Array.from(document.querySelectorAll("#tabelaConvocar .check-lote:checked:not(:disabled)"))
         .map(chk => String(chk.dataset.mat || ""))
         .filter(Boolean);
     }
