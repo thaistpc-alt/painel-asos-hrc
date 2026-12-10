@@ -42,10 +42,9 @@ function obterResumoPortalV13Leve(dataInicio, dataFim, forcarAtualizacao) {
 
   lista.forEach(c => {
     if (c.matriculaDuplicada) return;
-    if (noPeriodo(c.dataAgendada, dataInicio, dataFim)) {
-      totalAgendados++;
-      if (ehAsoRealizado(c)) totalCompareceram++;
-    }
+    const compareceu = (c.datasPeriodicosRealizados || []).some(d => noPeriodo(d,dataInicio,dataFim));
+    if (noPeriodo(c.dataAgendada, dataInicio, dataFim) || compareceu) totalAgendados++;
+    if (compareceu) totalCompareceram++;
     if (!c.asoRealizadoAgendaAtual && !c.asoRealizadoValido) {
       const dias = Number(c.diasParaVencer);
       if (dias >= 0 && dias <= 30) totalPrioridade++;

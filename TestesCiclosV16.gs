@@ -17,5 +17,14 @@ function testarCiclosV16() {
   assert("Radiologia 15 dias",calcularDataConvocarV15_("2026-07-10","2027-01-10",6)==="2026-12-26");
   assert("Anual normal",calcularDataConvocarV15_("2026-06-10","2027-06-10",12)==="2027-04-10");
   assert("Indicadores do ano selecionado",gerarIndicadores([],"2027-01-01","2027-12-31").ano===2027);
+  const anterior={data:"2025-12-01",tipo:"Periódico",ehAsoRealizado:true};
+  const falta={data:"2026-02-05",tipo:"Periódico",ehNaoCompareceu:true};
+  assert("ASO antigo não encerra pendência posterior",!deveIgnorarPendenciaPorAsoNoAno_({periodicidade:12},[anterior],falta.data));
+  assert("Pendência anterior resolvida não reaparece na virada",deveIgnorarPendenciaPorAsoNoAno_({periodicidade:12},[old],falta.data));
+  assert("Demissional encerra pendência",deveIgnorarPendenciaPorAsoNoAno_({periodicidade:12},[{data:"2026-03-01",tipo:"Demissional",ehAsoRealizado:true}],falta.data));
+  assert("Não repete periódico anual em agendamento do mesmo ano",!(()=>{atualizarCicloOperacionalV16_(c,[old,{data:"2026-12-20",tipo:"Periódico"}],"2026-12-10");return c.dataAgendada;})());
+  const rx={periodicidade:6,funcao:"Técnico em Radiologia",dataUltimoAso:"2026-01-10"};
+  atualizarCicloOperacionalV16_(rx,[{data:"2026-07-10",tipo:"Periódico"}],"2026-06-10");
+  assert("Radiologia permite segundo ciclo no mesmo ano",rx.dataAgendada==="2026-07-10");
   return results;
 }

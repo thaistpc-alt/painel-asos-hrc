@@ -839,7 +839,7 @@ function registrarHistoricoEnvioConvocacao(mat, dados) {
     ultimoEnvioEm: agora,
     destinatarios: dados.destinatarios || atual.destinatarios || [],
     assunto: dados.assunto || atual.assunto || "",
-    threadId: dados.threadId || atual.threadId || "",
+    threadId: dados.reconvocacao ? (dados.threadId || atual.threadId || "") : (dados.threadId || ""),
     ultimoArquivo: dados.arquivo || "",
     ultimaUrl: dados.url || "",
     teveReconvocacao: !!dados.reconvocacao || !!atual.teveReconvocacao
@@ -869,7 +869,7 @@ function registrarHistoricoEnviosConvocacaoEmLote(resultados, dados) {
       ultimoEnvioEm: agora,
       destinatarios: dados.destinatarios || atual.destinatarios || [],
       assunto: dados.assunto || atual.assunto || "",
-      threadId: dados.threadId || atual.threadId || "",
+      threadId: dados.reconvocacao ? (dados.threadId || atual.threadId || "") : (dados.threadId || ""),
       ultimoArquivo: r.arquivo || "",
       ultimaUrl: r.url || "",
       teveReconvocacao: !!dados.reconvocacao || !!atual.teveReconvocacao

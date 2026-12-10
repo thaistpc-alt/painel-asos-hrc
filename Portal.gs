@@ -218,7 +218,7 @@ function obterDadosPortal(dataInicio, dataFim, forcarAtualizacao) {
   const convocarRealizados = convocarTodos.filter(c => ehAsoRealizado(c));
 
   const agendadosPeriodo = lista
-    .filter(c => noPeriodo(c.dataAgendada, dataInicio, dataFim))
+    .filter(c => noPeriodo(c.dataAgendada, dataInicio, dataFim) || (c.datasPeriodicosRealizados || []).some(d => noPeriodo(d,dataInicio,dataFim)))
     .sort(ordenarPorDataAgendada);
 
   const pendencias = gerarPendencias(lista, eventosPorMatricula);
@@ -242,7 +242,7 @@ function obterDadosPortal(dataInicio, dataFim, forcarAtualizacao) {
   const vencidosAtivos = vencidos.filter(ehAtivo);
   const vencidosOutros = vencidos.filter(c => !ehAtivo(c));
 
-  const compareceramPeriodo = agendadosPeriodo.filter(ehAsoRealizado);
+  const compareceramPeriodo = agendadosPeriodo.filter(c => (c.datasPeriodicosRealizados || []).some(d => noPeriodo(d,dataInicio,dataFim)));
 
   const resultado = {
     meta: {
@@ -589,6 +589,7 @@ function aplicarAsoRealizadoAgenda(lista, eventosPorMatricula) {
     }
 
     atualizarCicloOperacionalV16_(c, eventosComData, hojeISO);
+    c.datasPeriodicosRealizados = Array.from(new Set(realizadosPeriodicos.filter(e => e.data <= hojeISO).map(e => e.data)));
     c.statusGeral = calcularStatusGeralPortalV14_7_(c, hojeISO);
     c.statusGeralNorm = normalizarTexto(c.statusGeral);
   });

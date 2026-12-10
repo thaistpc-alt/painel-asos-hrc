@@ -66,7 +66,7 @@ function sincronizarBaseV15_(invalidarCache, forcarAtualizacao) {
       String(config.ORIGEM_AGENDA_MODIFICADA_MS || "") === String(modAgendaMs) &&
       String(config.ORIGEM_ESCALA_MODIFICADA_MS || "") === String(modEscalaMs);
 
-    if (!forcarAtualizacao && fontesIguais && ultimaData === hoje &&
+    if (!forcarAtualizacao && config.REVISAO_REGRA_CICLO === "V16" && fontesIguais && ultimaData === hoje &&
         config.ASSINATURA_FONTEPAINEL === assinaturaFonte) {
       const resultadoIgnorado = {
         sucesso: true,
@@ -166,6 +166,7 @@ function sincronizarBaseV15_(invalidarCache, forcarAtualizacao) {
     const agora = Utilities.formatDate(agoraDate, CONFIG.TIMEZONE, "dd/MM/yyyy HH:mm:ss");
     const agoraISO = Utilities.formatDate(agoraDate, CONFIG.TIMEZONE, "yyyy-MM-dd'T'HH:mm:ss");
     definirConfigsBaseV15EmLote_([
+      ["REVISAO_REGRA_CICLO", "V16", "Regra de ciclos", "Apps Script"],
       ["ASSINATURA_FONTEPAINEL", assinarDadosFontePainelV15_(lerDadosFontePainelV15_(ss)), "Controle dos dados cadastrais da FONTEpainel", "Apps Script"],
       ["ORIGEM_DADOS_COLABORADORES", "FONTEpainel!B:O", "Cadastro e datas de ASO lidos exclusivamente da base do painel", "SESMT"],
       ["VERSAO_BASE", "15.0", "Estrutura materializada da base do Painel de ASOs", "Apps Script"],

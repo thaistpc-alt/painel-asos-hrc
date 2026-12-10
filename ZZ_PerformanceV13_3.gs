@@ -41,18 +41,15 @@ function chaveContextoV133_() {
 
 function limparContextosAntigosPropriedadesV133_(propriedades, chaveAtual) {
   const todas = propriedades.getProperties();
-  let alterado = false;
   Object.keys(todas).forEach(function(chave) {
     if (
-      chave.indexOf(PERF133_PREFIXO) === 0 &&
+      (chave.indexOf(PERF133_PREFIXO) === 0 || chave.indexOf("ASOS_V15_1_") === 0) &&
       chave.indexOf(PERF133_CHAVE_CONTEXTO) >= 0 &&
       chave.indexOf(chaveAtual + "_") !== 0
     ) {
-      delete todas[chave];
-      alterado = true;
+      propriedades.deleteProperty(chave);
     }
   });
-  if (alterado) propriedades.setProperties(todas, true);
 }
 
 function salvarContextoPropriedadesV133_(contexto) {

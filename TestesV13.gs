@@ -150,8 +150,8 @@ function executarRegressaoRegrasConvocacaoV14() {
   aplicarAsoRealizadoAgenda([periodico], eventosPeriodicos);
   prepararFlagsPortal([periodico]);
   testar(
-    "Periódico realizado encerra o ciclo",
-    periodico.asoRealizadoValido === true,
+    "Periódico realizado encerra o ciclo anterior e abre o próximo",
+    periodico.asoRealizadoValido === false && periodico.dataBaseCiclo === "2026-10-06" && periodico.proximoVencimento === "2027-10-06",
     periodico.dataAsoRealizadoAgenda
   );
 
