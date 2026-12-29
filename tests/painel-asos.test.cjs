@@ -180,6 +180,46 @@ if (require.main === module) {
     assert.deepEqual(comparacao.divergencias, []);
   });
 
+  test('ASO anual com vencimento em fevereiro entra na fila de janeiro', () => {
+    const { executar, base, setAgora } = ambiente(pasta, 0);
+    setAgora('2026-12-29T17:33:00Z');
+    const linha = ['9999', '2009999', 'Pessoa de teste', 'COPEIRO(A)', 'Nutrição', 'Ativo',
+      '', '2026-02-03', 'Periódico'];
+    base.FONTEpainel.push(linha);
+    const janeiro = '"2027-01-01","2027-01-31"';
+    const fevereiro = '"2027-02-01","2027-02-28"';
+
+    function carregar(periodoTeste, atualizar = false) {
+      return executar(`carregarPainelASO("CONVOCAR",${periodoTeste},${atualizar})`);
+    }
+
+    const previstasJaneiro = carregar(janeiro).modulo.convocar.todos;
+    const previstasFevereiro = carregar(fevereiro).modulo.convocar.todos;
+    assert.deepEqual(
+      [...previstasJaneiro, ...previstasFevereiro].map(c => c.dataConvocarBR),
+      ['01/01/2027']
+    );
+    assert.equal(previstasJaneiro.length, 1);
+    assert.equal(previstasFevereiro.length, 0);
+    const [aso] = previstasJaneiro;
+    assert.equal(aso.mat, '9999');
+    assert.equal(aso.proximoVencimentoBR, '03/02/2027');
+    assert.equal(aso.grupoConvocacao, 'Pendente de agendamento');
+    assert.equal(aso.dataAgendada, '');
+
+    carregar(janeiro, true);
+    const configuracao = base._CONFIG_ASOS.find(([chave]) => chave === 'REVISAO_REGRA_CICLO');
+    configuracao[1] = 'V16';
+    linha[12] = '2027-02-01';
+    linha[13] = '2027-02-01';
+    linha[19] = 2;
+    assert.equal(carregar(janeiro, true).fontesIguais, false);
+    assert.deepEqual(linha.slice(11, 14).map(data => data.toLocaleDateString('pt-BR')),
+      ['03/02/2027', '01/01/2027', '01/01/2027']);
+    assert.equal(linha[19], 1);
+    assert.equal(carregar(janeiro, true).fontesIguais, true);
+  });
+
   test('carga inicial corresponde aos módulos e não calcula indicadores ou lê outros módulos', () => {
     const { executar, cache } = ambiente(pasta);
     const dados = executar(`carregarPainelASO("CONVOCAR",${periodo},false)`);

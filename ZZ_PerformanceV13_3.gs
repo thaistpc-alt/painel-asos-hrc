@@ -42,7 +42,7 @@ desserializarCacheV13_ = function(base64) {
 };
 
 function chaveContextoV133_() {
-  return PERF133_PREFIXO + obterRevisaoCacheV133_() + "_" + obterDiaCacheV133_() + "_" + PERF133_CHAVE_CONTEXTO;
+  return PERF133_PREFIXO + REVISAO_REGRA_CICLO_ASO + "_" + obterRevisaoCacheV133_() + "_" + obterDiaCacheV133_() + "_" + PERF133_CHAVE_CONTEXTO;
 }
 
 function limparContextosAntigosPropriedadesV133_(propriedades, chaveAtual) {

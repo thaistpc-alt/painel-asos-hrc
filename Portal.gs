@@ -191,7 +191,7 @@ function situacaoExcluidaIndicador(situacaoNorm) {
 ========================================================= */
 
 function obterDadosPortal(dataInicio, dataFim, forcarAtualizacao) {
-  const chaveCache = "DADOS_V11_5_" + dataInicio + "_" + dataFim;
+  const chaveCache = "DADOS_V11_5_" + REVISAO_REGRA_CICLO_ASO + "_" + dataInicio + "_" + dataFim;
   const cacheado = forcarAtualizacao ? null : obterCachePortal(chaveCache);
 
   if (cacheado) {

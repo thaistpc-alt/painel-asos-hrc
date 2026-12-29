@@ -20,6 +20,7 @@ const BASE_V15 = {
   ABA_INDICADOR: "BASE_INDICADOR_ASO",
   COLUNAS_AGENDA: 20
 };
+const REVISAO_REGRA_CICLO_ASO = "V17";
 
 function atualizarBaseCompletaV15() {
   return sincronizarBaseV15_(true, true);
@@ -67,7 +68,7 @@ function sincronizarBaseV15_(invalidarCache, forcarAtualizacao) {
       String(config.ORIGEM_AGENDA_MODIFICADA_MS || "") === String(modAgendaMs) &&
       String(config.ORIGEM_ESCALA_MODIFICADA_MS || "") === String(modEscalaMs);
 
-    if (!forcarAtualizacao && config.REVISAO_REGRA_CICLO === "V16" && fontesIguais && ultimaData === hoje &&
+    if (!forcarAtualizacao && config.REVISAO_REGRA_CICLO === REVISAO_REGRA_CICLO_ASO && fontesIguais && ultimaData === hoje &&
         config.ASSINATURA_FONTEPAINEL === assinaturaFonte) {
       const resultadoIgnorado = {
         sucesso: true,
@@ -168,7 +169,7 @@ function sincronizarBaseV15_(invalidarCache, forcarAtualizacao) {
     const agora = Utilities.formatDate(agoraDate, CONFIG.TIMEZONE, "dd/MM/yyyy HH:mm:ss");
     const agoraISO = Utilities.formatDate(agoraDate, CONFIG.TIMEZONE, "yyyy-MM-dd'T'HH:mm:ss");
     definirConfigsBaseV15EmLote_([
-      ["REVISAO_REGRA_CICLO", "V16", "Regra de ciclos", "Apps Script"],
+      ["REVISAO_REGRA_CICLO", REVISAO_REGRA_CICLO_ASO, "Regra de ciclos", "Apps Script"],
       ["ASSINATURA_FONTEPAINEL", assinarDadosFontePainelV15_(lerDadosFontePainelV15_(ss)), "Controle dos dados cadastrais da FONTEpainel", "Apps Script"],
       ["ORIGEM_DADOS_COLABORADORES", "FONTEpainel!B:O", "Cadastro e datas de ASO lidos exclusivamente da base do painel", "SESMT"],
       ["VERSAO_BASE", "15.0", "Estrutura materializada da base do Painel de ASOs", "Apps Script"],
@@ -451,9 +452,9 @@ function calcularDataConvocarV15_(ultimoAso, vencimento, periodicidade) {
   if (Number(periodicidade) === 6) return adicionarDiasV15_(vencimento, -15);
   const candidata = adicionarMeses(ultimoAso, 10);
   if (!candidata) return "";
-  // Vencimentos em janeiro/fevereiro não convocam no ano anterior.
-  if (vencimento.substring(5, 7) === "01" || vencimento.substring(5, 7) === "02") {
-    return vencimento.substring(0, 7) + "-01";
+  // Vencimentos em janeiro e fevereiro entram na fila de janeiro do ano do vencimento.
+  if (["01", "02"].includes(vencimento.substring(5, 7))) {
+    return vencimento.substring(0, 4) + "-01-01";
   }
   // Não antecipa um novo periódico para o mesmo ano do último ASO.
   const primeiroDiaAnoSeguinte = (Number(ultimoAso.slice(0,4)) + 1) + "-01-01";

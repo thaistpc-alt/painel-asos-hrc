@@ -262,7 +262,7 @@ function chaveCacheV13_(sufixo) {
   const revisao = typeof obterRevisaoCacheV133_ === "function"
     ? obterRevisaoCacheV133_()
     : "SEM_REVISAO";
-  return (PERF13_PREFIXO + obterDiaCacheV133_() + "_" + revisao + "_" + String(sufixo || "").replace(/[^A-Za-z0-9_\-]/g, "_"))
+  return (PERF13_PREFIXO + REVISAO_REGRA_CICLO_ASO + "_" + obterDiaCacheV133_() + "_" + revisao + "_" + String(sufixo || "").replace(/[^A-Za-z0-9_\-]/g, "_"))
     .substring(0, 220);
 }
 

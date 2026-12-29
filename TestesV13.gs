@@ -121,8 +121,8 @@ function executarRegressaoRegrasConvocacaoV14() {
     calcularDataConvocarV15_("2025-03-15", "2026-03-15", 12) === "2026-01-15");
   testar("Vencimento em janeiro não convoca no ano anterior",
     calcularDataConvocarV15_("2025-01-18", "2026-01-18", 12) === "2026-01-01");
-  testar("Vencimento em fevereiro não convoca no ano anterior",
-    calcularDataConvocarV15_("2025-02-18", "2026-02-18", 12) === "2026-02-01");
+  testar("Vencimento em fevereiro convoca em janeiro do mesmo ano",
+    calcularDataConvocarV15_("2025-02-18", "2026-02-18", 12) === "2026-01-01");
   testar("Técnico em radiologia convoca quinze dias antes",
     calcularDataConvocarV15_("2026-01-01", "2026-07-01", 6) === "2026-06-16");
 
